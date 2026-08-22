@@ -1,6 +1,15 @@
 import type { FeatureCollection } from "geojson";
 import { createStore } from "zustand/vanilla";
-import { fetchMatrix, type Bbox, type BuildingProps, type LngLat, type Summary } from "../lib/api";
+import {
+  fetchAllocate,
+  fetchRegion,
+  type Allocation,
+  type Bbox,
+  type BuildingProps,
+  type LngLat,
+  type RegionData,
+  type Summary,
+} from "../lib/api";
 
 export type Status = "idle" | "loading" | "error";
 
@@ -10,6 +19,8 @@ export type MatrixState = {
   tooLarge: boolean;
   budget: number;
   weight: number;
+  /** Whether the translucent street-shade layer is rendered (zoom-gated). */
+  showShadows: boolean;
 
   cells: FeatureCollection | null;
   shade: FeatureCollection | null;
@@ -19,11 +30,19 @@ export type MatrixState = {
   error: string | null;
   lastRunMs: number | null;
 
+  // Geometry + shade are immutable per region, so they live in a client-side cache
+  // keyed by the snapped region bbox. Moving the budget/weight re-runs only the
+  // (tiny) allocation against the region the viewport already holds — the buildings
+  // and shadows are never re-downloaded or recomputed while they are in frame.
+  regions: Record<string, RegionData>;
+  currentRegionKey: string | null;
+
   setWeight: (weight: number) => void;
   setBudget: (budget: number) => void;
   setBbox: (bbox: Bbox) => void;
   setTooLarge: (tooLarge: boolean) => void;
   setCenter: (center: LngLat) => void;
+  setShowShadows: (show: boolean) => void;
   selectCell: (cell: BuildingProps | null) => void;
   run: () => Promise<void>;
 };
@@ -34,9 +53,54 @@ let debounce: ReturnType<typeof setTimeout> | null = null;
 
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === "AbortError";
 
+// Matches the backend's BBOX_SNAP_DEG so a small pan stays on one cached region.
+const BBOX_SNAP = 0.0015;
+// The most regions held client-side. Regions are big; beyond this we evict the
+// least-recently visited ones (insertion order, string keys are ordered).
+const MAX_REGIONS = 16;
+
+function snapBbox(b: Bbox): Bbox {
+  return [
+    Math.floor(b[0] / BBOX_SNAP) * BBOX_SNAP,
+    Math.floor(b[1] / BBOX_SNAP) * BBOX_SNAP,
+    Math.ceil(b[2] / BBOX_SNAP) * BBOX_SNAP,
+    Math.ceil(b[3] / BBOX_SNAP) * BBOX_SNAP,
+  ];
+}
+
+const bboxKey = (b: Bbox): string => b.map((v) => v.toFixed(4)).join(",");
+
+/** Is `inner` fully inside `outer`? */
+function covers(outer: Bbox, inner: Bbox): boolean {
+  return outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+}
+
+/** Merge a per-building allocation into a region's static geometry features. */
+function applyAllocation(geojson: FeatureCollection, allocation: Allocation): FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: geojson.features.map((feature) => {
+      const props = feature.properties as Record<string, unknown> | null;
+      const id = props?.id as string | undefined;
+      const alloc = id ? allocation[id] : undefined;
+      if (!alloc) return feature;
+      return { ...feature, properties: { ...feature.properties, ...alloc } };
+    }),
+  };
+}
+
+function pruneRegions(regions: Record<string, RegionData>): Record<string, RegionData> {
+  const keys = Object.keys(regions);
+  if (keys.length <= MAX_REGIONS) return regions;
+  const drop = keys.slice(0, keys.length - MAX_REGIONS);
+  const next = { ...regions };
+  for (const key of drop) delete next[key];
+  return next;
+}
+
 export const matrixStore = createStore<MatrixState>((set, get) => {
-  /** Re-running after a weight change only redoes the allocation server-side,
-      so it is cheap enough to fire while the handle is still moving. */
+  /** Re-running after a weight/budget change only redoes the allocation, so it is
+      cheap enough to fire while a slider handle is still moving. */
   const scheduleRun = (ms = 220) => {
     if (debounce) clearTimeout(debounce);
     debounce = setTimeout(() => void get().run(), ms);
@@ -48,6 +112,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     tooLarge: false,
     budget: 12_400_000,
     weight: 0.6,
+    showShadows: true,
 
     cells: null,
     shade: null,
@@ -56,6 +121,9 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     status: "idle",
     error: null,
     lastRunMs: null,
+
+    regions: {},
+    currentRegionKey: null,
 
     setWeight: (weight) => {
       set({ weight });
@@ -71,23 +139,49 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     },
     setTooLarge: (tooLarge) => set({ tooLarge }),
     setCenter: (center) => set({ center }),
+    setShowShadows: (showShadows) => set({ showShadows }),
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
-      const { center, bbox, budget, weight } = get();
+      const { bbox, budget, weight } = get();
+      if (!bbox) return;
       inflight?.abort();
       inflight = new AbortController();
+      const signal = inflight.signal;
       const startedAt = performance.now();
       set({ status: "loading", error: null });
       try {
-        const { geojson, shade, summary } = await fetchMatrix(
-          { center, bbox, budget_eur: budget, weight },
-          inflight.signal,
-        );
+        // --- region: geometry + shade, fetched once and cached per region ---
+        const snapped = snapBbox(bbox);
+        let key = bboxKey(snapped);
+        let region = get().regions[key];
+        if (!region) {
+          // A previously-loaded region may already cover this view under a different
+          // snapped key (a small pan within a loaded region). Reuse it — no fetch.
+          const existing = Object.entries(get().regions).find(([, r]) => covers(r.bbox, snapped));
+          if (existing) {
+            key = existing[0];
+            region = existing[1];
+          } else {
+            const res = await fetchRegion(snapped, signal);
+            region = {
+              bbox: res.summary.region_bbox as Bbox,
+              geojson: res.geojson,
+              shade: res.shade,
+              summary: res.summary,
+            };
+            set({ regions: pruneRegions({ ...get().regions, [key]: region }) });
+          }
+        }
+        const current = region;
+
+        // --- allocation: budget/weight only, never re-downloads geometry ---
+        const { allocation, summary } = await fetchAllocate(current.bbox, budget, weight, signal);
         set({
-          cells: geojson,
-          shade,
+          cells: applyAllocation(current.geojson, allocation),
+          shade: current.shade,
           summary,
+          currentRegionKey: key,
           status: "idle",
           lastRunMs: Math.round(performance.now() - startedAt),
         });

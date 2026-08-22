@@ -21,3 +21,4 @@ __pycache__/
 
 # python build artifacts
 *.egg-info/
+backend/data/*

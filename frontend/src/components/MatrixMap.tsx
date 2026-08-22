@@ -26,6 +26,10 @@ const bandColour = (channel: string, ramp: string[]) => [
 
 /** Below this the viewport covers more city than the shadow pass can chew. */
 const MIN_COMPUTE_ZOOM = 14;
+/** Above this the translucent shade layer is drawn. The shade is still fetched and
+    cached with every region, so zooming past this threshold shows it instantly —
+    nothing is recomputed, only toggled. */
+const SHADOW_ZOOM = 15;
 /** Pitch pushes getBounds() out to the horizon, so clamp what we ask for. */
 const MAX_HALF_SPAN_M = 1000;
 
@@ -54,6 +58,7 @@ export function MatrixMap() {
 
   const cells = useStore(matrixStore, (s) => s.cells);
   const shade = useStore(matrixStore, (s) => s.shade);
+  const showShadows = useStore(matrixStore, (s) => s.showShadows);
   const selected = useStore(matrixStore, (s) => s.selected);
   const status = useStore(matrixStore, (s) => s.status);
   const error = useStore(matrixStore, (s) => s.error);
@@ -128,8 +133,12 @@ export function MatrixMap() {
         instance.getCanvas().style.cursor = "";
       });
 
+      const syncShadows = (m: MapLibreMap) => matrix.setShowShadows(m.getZoom() >= SHADOW_ZOOM);
+      instance.on("zoom", () => syncShadows(instance));
+
       setMap(instance);
       syncViewport(instance);
+      syncShadows(instance);
       // Handle for driving the map from the console (and from tests) in dev.
       if (import.meta.env.DEV) {
         (window as unknown as { __map?: MapLibreMap }).__map = instance;
@@ -166,7 +175,11 @@ export function MatrixMap() {
     const instance = map();
     if (!instance) return;
     (instance.getSource("cells") as GeoJSONSource | undefined)?.setData(cells() ?? EMPTY);
-    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(shade() ?? EMPTY);
+    // The shade is cached with the region; zooming out just stops drawing it. Zooming
+    // back in re-draws it from that cache with no fetch or recompute.
+    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(
+      showShadows() ? (shade() ?? EMPTY) : EMPTY,
+    );
   });
 
   createEffect(() => {

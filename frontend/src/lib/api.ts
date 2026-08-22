@@ -74,6 +74,7 @@ export async function fetchMatrix(req: MatrixRequest, signal?: AbortSignal): Pro
 
 /** Geometry + precomputed shade for a view, independent of budget and weight. */
 export type RegionData = {
+  bbox: Bbox;
   geojson: FeatureCollection;
   shade: FeatureCollection;
   summary: {
