@@ -54,7 +54,13 @@ CITY_SPECS: list[dict[str, Any]] = [
         "label": "Hamburg",
         "lat": 53.5503,
         "lng": 9.9337,
-        "extracts": ["data/hamburg-solar-walk.fgb", "data/buildings-solar.fgb"],
+        # buildings*.fgb are the original hand-built names; hamburg-* is what
+        # `make data NAME=hamburg` writes. First one present wins.
+        "extracts": [
+            "data/hamburg-solar-walk.fgb",
+            "data/buildings-solar.fgb",
+            "data/hamburg-solar.fgb",
+        ],
         "raw": "data/buildings.fgb",
         "civic": "data/hamburg-civic.csv",
         "crs": "EPSG:32632",       # UTM 32N

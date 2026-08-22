@@ -5,14 +5,17 @@ install:
 	cd frontend && npm install
 
 # One-off, per city: download an OSM extract and precompute the shadow physics.
-# After this the app makes no remote API calls at all.
+# After this the app makes no remote API calls at all. CITY is the Geofabrik path;
+# NAME is the id in app/cities.py, and every output is named after it. Both have to
+# be given together, or you will build one city into another city's files.
 CITY ?= europe/germany/hamburg
+NAME ?= hamburg
 data:
 	mkdir -p backend/data
-	curl -L -o backend/data/city-latest.osm.pbf https://download.geofabrik.de/$(CITY)-latest.osm.pbf
-	cd backend && .venv/bin/python scripts/build_buildings.py data/city-latest.osm.pbf data/buildings.fgb
-	cd backend && .venv/bin/python scripts/build_civic.py data/city-latest.osm.pbf data/hamburg-civic.csv
-	cd backend && .venv/bin/python scripts/precompute.py data/buildings.fgb data/buildings-solar.fgb
+	curl -L -o backend/data/$(NAME).osm.pbf https://download.geofabrik.de/$(CITY)-latest.osm.pbf
+	cd backend && .venv/bin/python scripts/build_buildings.py data/$(NAME).osm.pbf data/$(NAME)-buildings.fgb
+	cd backend && .venv/bin/python scripts/build_civic.py data/$(NAME).osm.pbf data/$(NAME)-civic.csv
+	cd backend && .venv/bin/python scripts/precompute.py data/$(NAME)-buildings.fgb data/$(NAME)-solar.fgb
 
 api:
 	cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000

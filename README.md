@@ -18,19 +18,39 @@ make install    # venv + npm install
 make dev        # API :8000, web :5173
 ```
 
-Build the data for a city once. Hamburg is the default.
+## Getting a city to run
+
+**A fresh clone has no data and the map will be empty.** `backend/data/` holds about
+1.8 GB of OSM extracts and precomputed FlatGeobuf, far past what belongs in git, so it
+is gitignored. You build it locally, once per city, and after that the app makes no
+remote API calls at runtime.
 
 ```bash
-make data
-make data CITY=europe/germany/berlin
+make data                                                  # Hamburg
+make data CITY=north-america/us/new-york   NAME=nyc        # New York
+make data CITY=north-america/canada/ontario NAME=toronto   # Toronto
 ```
 
-That downloads a Geofabrik extract, keeps every building carrying a height, lists the
-public-sector ones, and precomputes the shadow physics. Once it finishes, the app makes
-no remote API calls at runtime. Tiles come from OpenFreeMap and Esri.
+`CITY` is the path on <https://download.geofabrik.de>. `NAME` is the city id in
+`backend/app/cities.py`, and every output file is named after it. Pass both together
+or you will build one city into another city's files.
+
+Each run downloads the extract, keeps every building carrying a height, lists the
+public-sector ones, and precomputes the shadow physics. Budget roughly:
+
+| | download | buildings | precompute |
+| --- | --- | --- | --- |
+| Hamburg | 54 MB | 356k, 20 s | 8 min |
+| Toronto | 102 MB | 735k, 35 s | ~17 min |
+| New York | 152 MB | 1.6M, 70 s | ~37 min |
+
+Only the Hamburg row is measured. The other two scale off its building count, so treat
+them as the right order of magnitude and not a promise. The precompute is the slow part
+and it happens once. Start with Hamburg if you just want to see the thing work.
 
 The city list comes from whatever extracts sit on disk, so a half-built install still
-runs with what it has. New York, Toronto and Hamburg ship with data.
+runs with what it has. One city is enough. Tiles come from OpenFreeMap and Esri, both
+keyless, so nothing here needs an account or an API key.
 
 ## API
 
