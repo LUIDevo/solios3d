@@ -10,6 +10,7 @@ import { Logo } from "./Logo";
  */
 export function Welcome(props: { onDone: () => void }) {
   const cities = useStore(matrixStore, (s) => s.cities);
+  const prefetch = useStore(matrixStore, (s) => s.prefetch);
   const [phase, setPhase] = createSignal<"intro" | "settled">("intro");
   const [query, setQuery] = createSignal("");
   const [selected, setSelected] = createSignal<City | null>(null);
@@ -17,7 +18,12 @@ export function Welcome(props: { onDone: () => void }) {
   let inputRef!: HTMLInputElement;
 
   onMount(() => {
-    void matrixStore.getState().loadCities();
+    void matrixStore.getState().loadCities().then(() => {
+      // The logo animation is ~1.3s of otherwise idle time; spend it loading the
+      // city the user will almost certainly enter, so the handover is instant.
+      const first = matrixStore.getState().city;
+      if (first) void matrixStore.getState().prefetchCity(first);
+    });
     // Let the logo breathe, then shrink it up and reveal the search.
     const settle = setTimeout(() => setPhase("settled"), 1300);
     const focus = setTimeout(() => inputRef?.focus(), 1650);
@@ -36,6 +42,7 @@ export function Welcome(props: { onDone: () => void }) {
     setSelected(c);
     setQuery(c.label);
     setFocused(false);
+    void matrixStore.getState().prefetchCity(c.id);
   };
   const submit = () => {
     const city = selected() ?? matches()[0] ?? cities()[0];
@@ -137,6 +144,12 @@ export function Welcome(props: { onDone: () => void }) {
           >
             Plan this city
           </button>
+
+          <div class="mt-2 h-4 text-center text-[12px] text-ink-50">
+            <Show when={prefetch() !== "idle"}>
+              {prefetch() === "loading" ? "Preparing rooftops…" : "Ready"}
+            </Show>
+          </div>
         </form>
 
         <Show when={cities().length > 0}>

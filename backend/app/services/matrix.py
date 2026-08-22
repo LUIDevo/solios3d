@@ -197,6 +197,10 @@ def _share(values: np.ndarray) -> np.ndarray:
 
 BBOX_SNAP_DEG = 0.0015           # ~100 m; panning less than this reuses the cache
 REGION_PAD_M = 200               # loaded area around a requested view
+# Outside the precomputed study area every shadow is computed per request, so a wide
+# view has to be trimmed: at Harlem a full-width request pulled 60,633 buildings and
+# never finished. Inside the precomputed area there is no such limit.
+LIVE_HALF_M = 2000
 
 
 def _snap_bbox(bbox: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -215,6 +219,18 @@ def _pad_bbox(bbox: tuple[float, float, float, float], metres: float) -> tuple[f
     d_lat = metres / 110_574
     d_lng = metres / (111_320 * math.cos(math.radians((south + north) / 2)))
     return (west - d_lng, south - d_lat, east + d_lng, north + d_lat)
+
+
+def _shrink_bbox(bbox: tuple[float, float, float, float], metres: float) -> tuple[float, float, float, float]:
+    """Trim a box to at most `metres` either side of its centre."""
+    west, south, east, north = bbox
+    lng, lat = (west + east) / 2, (south + north) / 2
+    d_lat = metres / 110_574
+    d_lng = metres / (111_320 * math.cos(math.radians(lat)))
+    return (
+        max(west, lng - d_lng), max(south, lat - d_lat),
+        min(east, lng + d_lng), min(north, lat + d_lat),
+    )
 
 
 def _covers(outer: tuple[float, float, float, float], inner: tuple[float, float, float, float]) -> bool:
@@ -252,6 +268,12 @@ def get_region(bbox: tuple[float, float, float, float], city_id: str | None = No
         return region
 
     region_bbox = _snap_bbox(_pad_bbox(bbox, REGION_PAD_M))
+
+    # Will this be served by the precomputed file, or computed live?
+    fast = Path(city["extract"])
+    if not (fast.exists() and _covers(_extract_bounds(str(fast)), region_bbox)):
+        region_bbox = _snap_bbox(_shrink_bbox(region_bbox, LIVE_HALF_M))
+
     local = _read_extract(region_bbox, city)
     if local is not None:
         region = _from_extract(local, region_bbox, city)
@@ -360,6 +382,16 @@ def _extract_bounds(path: str) -> tuple[float, float, float, float]:
     return tuple(pyogrio.read_info(path)["total_bounds"])
 
 
+def _clean_polygon(geom):
+    """Largest valid polygon part of a footprint, or None if it cannot be repaired."""
+    if not geom.is_valid:
+        geom = shapely.make_valid(geom)
+    parts = [g for g in shapely.get_parts(geom) if g.geom_type == "Polygon" and not g.is_empty]
+    if not parts:
+        return None
+    return max(parts, key=lambda g: g.area).simplify(0.4, preserve_topology=True)
+
+
 def _read_extract(bbox: tuple[float, float, float, float], city: dict[str, Any] | None = None):
     """Buildings for a view, straight off local disk via the FlatGeobuf index."""
     import pyogrio
@@ -443,9 +475,21 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
             specific_yield=(city or {}).get("specific_yield", SPECIFIC_YIELD_KWH_KWP),
         )
 
-    storeys, height, labels = _heights_and_labels(gdf)
+    # Live-physics fallback, for views the precomputed file does not cover. The raw
+    # extract carries self-intersecting footprints; unioning them for the street
+    # polygon raises a side-location conflict and takes the whole request down, so
+    # repair them here the same way the precompute does.
     projected = ox.projection.project_gdf(gdf)
-    geoms = np.array([_largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
+    cleaned = [_clean_polygon(g) for g in projected.geometry]
+    usable = np.array([g is not None for g in cleaned])
+    if not usable.all():
+        gdf = gdf[usable]
+        projected = projected[usable]
+    geoms = np.array([g for g in cleaned if g is not None])
+    if geoms.size == 0:
+        raise GraphError("no usable building geometry in this area")
+
+    storeys, height, labels = _heights_and_labels(gdf)
     return _physics(geoms, height, projected.crs, lat, lng, labels=labels, storeys=storeys)
 
 

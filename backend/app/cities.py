@@ -25,6 +25,16 @@ CITY_SPECS: list[dict[str, Any]] = [
         "budget_eur": 40_000_000.0,
     },
     {
+        "id": "toronto",
+        "label": "Toronto",
+        "lat": 43.6532,
+        "lng": -79.3832,
+        "extract": "data/toronto-solar.fgb",
+        "raw": "data/toronto-buildings.fgb",
+        "specific_yield": 1150.0,
+        "budget_eur": 25_000_000.0,
+    },
+    {
         "id": "hamburg",
         "label": "Hamburg",
         "lat": 53.5503,
@@ -50,6 +60,12 @@ def available() -> list[dict[str, Any]]:
         if wider and Path(wider).exists():
             city["extract"] = wider
         if Path(city["extract"]).exists():
+            out.append(city)
+        elif city.get("raw") and Path(city["raw"]).exists():
+            # Raw data but no precomputed physics yet: offer the city anyway and let
+            # it compute per request. Slower, but a city with data should be usable
+            # the moment its extract is built, not only once a batch job has run.
+            city["extract"] = city["raw"]
             out.append(city)
     return out
 

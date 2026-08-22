@@ -27,6 +27,7 @@ export type MatrixState = {
   showShadows: boolean;
   basemap: Basemap;
   city: string | null;
+  prefetch: "idle" | "loading" | "ready";
   cities: City[];
 
   cells: FeatureCollection | null;
@@ -52,6 +53,8 @@ export type MatrixState = {
   setShowShadows: (show: boolean) => void;
   setBasemap: (basemap: Basemap) => void;
   setCity: (id: string) => void;
+  /** Load a city's opening view up front, so entering the map paints immediately. */
+  prefetchCity: (id: string) => Promise<void>;
   loadCities: () => Promise<void>;
   selectCell: (cell: BuildingProps | null) => void;
   run: () => Promise<void>;
@@ -68,6 +71,17 @@ const BBOX_SNAP = 0.0015;
 // The most regions held client-side. Regions are big; beyond this we evict the
 // least-recently visited ones (insertion order, string keys are ordered).
 const MAX_REGIONS = 16;
+
+/** The opening view's footprint. The welcome screen fetches exactly this box while
+ *  it is on screen, and the map asks for exactly this box on its first sync, so the
+ *  handover costs no requests at all. */
+export const SPAWN_HALF_M = 2600;
+
+export function spawnBbox(c: LngLat): Bbox {
+  const dLat = SPAWN_HALF_M / 110_574;
+  const dLng = SPAWN_HALF_M / (111_320 * Math.cos((c.lat * Math.PI) / 180));
+  return [c.lng - dLng, c.lat - dLat, c.lng + dLng, c.lat + dLat];
+}
 
 function snapBbox(b: Bbox): Bbox {
   return [
@@ -125,6 +139,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     showShadows: true,
     basemap: "dark",
     city: null,
+    prefetch: "idle",
     cities: [],
 
     cells: null,
@@ -163,6 +178,42 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
       set({ cities, city: city.id, center: { lat: city.lat, lng: city.lng }, budget: city.budget_eur });
     },
 
+    prefetchCity: async (id) => {
+      const city = get().cities.find((c) => c.id === id);
+      if (!city) return;
+      if (get().city !== id) get().setCity(id);
+      set({ prefetch: "loading" });
+      try {
+        const centre = { lat: city.lat, lng: city.lng };
+        const snapped = snapBbox(spawnBbox(centre));
+        const key = bboxKey(snapped);
+        const res = await fetchRegion(snapped, id);
+        const region = {
+          bbox: res.summary.region_bbox as Bbox,
+          geojson: res.geojson,
+          shade: res.shade,
+          summary: res.summary,
+        };
+        const { allocation, summary } = await fetchAllocate(
+          region.bbox, id, city.budget_eur, get().weight,
+        );
+        set({
+          regions: pruneRegions({ ...get().regions, [key]: region }),
+          currentRegionKey: key,
+          cells: applyAllocation(region.geojson, allocation),
+          shade: region.shade,
+          summary,
+          bbox: snapped,
+          center: centre,
+          status: "idle",
+          prefetch: "ready",
+        });
+      } catch {
+        // Not fatal: the map will just load it the usual way on arrival.
+        set({ prefetch: "idle" });
+      }
+    },
+
     setCity: (id) => {
       const city = get().cities.find((c) => c.id === id);
       if (!city || id === get().city) return;
@@ -180,6 +231,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         selected: null,
         bbox: null,
         error: null,
+        prefetch: "idle",
       });
     },
     selectCell: (selected) => set({ selected }),

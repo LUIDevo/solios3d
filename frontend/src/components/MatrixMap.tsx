@@ -7,7 +7,7 @@ import {
 } from "maplibre-gl";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Bbox, BuildingProps } from "../lib/api";
-import { matrix, matrixStore, type Basemap } from "../store/matrix-store";
+import { matrix, matrixStore, type Basemap, spawnBbox } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
 /** The two vector basemaps; satellite is a raster draped over the active one. */
@@ -215,13 +215,19 @@ export function MatrixMap() {
   const error = useStore(matrixStore, (s) => s.error);
   const tooLarge = useStore(matrixStore, (s) => s.tooLarge);
 
+  // The very first sync asks for exactly the box the welcome screen prefetched, so
+  // arriving from it costs no request at all. After that the viewport rules.
+  let firstSync = true;
+
   // The study area follows the viewport; the server reads it from a local extract.
   const syncViewport = (m: MapLibreMap) => {
     if (m.getZoom() < MIN_COMPUTE_ZOOM) {
       matrix.setTooLarge(true);
       return;
     }
-    const bbox = studyBbox(m);
+    const centre = m.getCenter();
+    const bbox = firstSync ? spawnBbox({ lat: centre.lat, lng: centre.lng }) : studyBbox(m);
+    firstSync = false;
     // Rendering the result makes the map go idle again. Without this the redraw
     // would request the same view forever. After a failure the stored bbox is not
     // trustworthy, though: skipping on it left the map permanently empty.
