@@ -24,9 +24,9 @@ export function Welcome(props: { onDone: () => void }) {
       const first = matrixStore.getState().city;
       if (first) void matrixStore.getState().prefetchCity(first);
     });
-    // Let the logo breathe, then shrink it up and reveal the search.
-    const settle = setTimeout(() => setPhase("settled"), 1300);
-    const focus = setTimeout(() => inputRef?.focus(), 1650);
+    // Let the sun smile, then settle the brand up and reveal the search.
+    const settle = setTimeout(() => setPhase("settled"), 1700);
+    const focus = setTimeout(() => inputRef?.focus(), 2150);
     return () => {
       clearTimeout(settle);
       clearTimeout(focus);

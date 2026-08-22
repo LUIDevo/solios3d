@@ -57,7 +57,11 @@ SPECIFIC_YIELD_KWH_KWP = _settings.specific_yield
 CAPEX_EUR_PER_KWP = 1400.0       # large roof; small roofs cost more, see below
 SMALL_ROOF_COST_PREMIUM = 0.35
 MIN_ROOF_AREA_M2 = 60.0          # below this a rooftop array is not worth mobilising
-MAX_COOLING_C = 0.45             # cooling attributed to the best-shaded building
+MAX_COOLING_C = 0.45             # legacy scale, for extracts without walkway data
+# Pedestrian heat relief at the 95th-percentile shader. Street-level shading studies
+# put mid-afternoon relief from built shade in the region of a degree; this is the
+# scale factor that turns weighted shade-hours into something a planner can read.
+HEAT_RELIEF_MAX_C = 1.2
 SHADOW_BAND_M = 8.0              # width of the height bands the shading pass batches
 MAX_SHADOW_BANDS = 24
 MIN_SHADOW_REACH_M = 2.0         # ignore casters barely taller than the roof below
@@ -188,6 +192,21 @@ def _quantise(values: np.ndarray) -> np.ndarray:
     edges = np.quantile(values[positive], np.linspace(0, 1, LEVELS + 1)[1:-1])
     out[positive] = np.searchsorted(edges, values[positive], side="right") + 1
     return out
+
+
+def _heat_relief(shade: np.ndarray) -> np.ndarray:
+    """Pedestrian heat relief in °C, from weighted walkway shade-hours.
+
+    Scaled on the 95th percentile rather than the maximum: one freak shader would
+    otherwise flatten every other building to nearly nothing.
+    """
+    positive = shade[shade > 0]
+    if positive.size == 0:
+        return np.zeros_like(shade, dtype=float)
+    reference = float(np.quantile(positive, 0.95))
+    if reference <= 0:
+        return np.zeros_like(shade, dtype=float)
+    return HEAT_RELIEF_MAX_C * np.clip(shade / reference, 0.0, 1.5)
 
 
 def _share(values: np.ndarray) -> np.ndarray:
@@ -452,7 +471,11 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
     # projecting matters — projecting and simplifying 74k geometries to then discard
     # most of them was 20 s of a wide view.
     if {"street_shade", "roof_shaded"}.issubset(gdf.columns):
-        street_shade_m2 = gdf["street_shade"].to_numpy(dtype=float)
+        # Walkway shade-hours are the objective when the extract carries them: shade
+        # is only worth buying where people actually walk. Older files fall back to
+        # the undifferentiated street-space measure.
+        shade_col = "walk_shade" if "walk_shade" in gdf.columns else "street_shade"
+        street_shade_m2 = gdf[shade_col].to_numpy(dtype=float)
         shaded_fraction = gdf["roof_shaded"].to_numpy(dtype=float)
         area = gdf["roof_area"].to_numpy(dtype=float)
         keep = _draw_mask(
@@ -702,7 +725,7 @@ def _assemble(
     capital_eur = capacity_kwp * CAPEX_EUR_PER_KWP * (1.0 + SMALL_ROOF_COST_PREMIUM * (1.0 - size))
 
     eligible = area >= MIN_ROOF_AREA_M2
-    cooling_c = (street_shade_m2 / max(street_shade_m2.max(), 1e-9)) * MAX_COOLING_C
+    cooling_c = _heat_relief(street_shade_m2)
 
     import geopandas as gpd
 
@@ -851,7 +874,10 @@ def _allocate(b: dict[str, Any], budget_eur: float, weight: float) -> dict[str, 
         "capacity_kwp": round(float(b["capacity_kwp"][picked].sum()), 1),
         "yield_gwh": round(float(b["yield_mwh"][picked].sum()) / 1000.0, 2),
         "street_shade_ha": round(float(b["street_shade_m2"][picked].sum()) / 10_000.0, 2),
-        "cooling_c": -round(float(b["cooling_c"][picked].max()) if picked.any() else 0.0, 2),
+        # Mean over funded roofs, not max: the max saturates at the clip and reads
+        # identically at every weight, which makes the tradeoff invisible.
+        "cooling_c": -round(float(b["cooling_c"][picked].mean()) if picked.any() else 0.0, 2),
+        "walk_shade_m2h": round(float(b["street_shade_m2"][picked].sum())),
         "mean_roof_shading_pct": round(float(b["shaded_fraction"][picked].mean() * 100) if picked.any() else 0.0),
         "capital_eur": round(float(b["capital_eur"][picked].sum())),
         "budget_eur": round(budget_eur),
