@@ -1,23 +1,27 @@
 import type { FeatureCollection } from "geojson";
-import maplibregl from "maplibre-gl";
+import {
+  type GeoJSONSource,
+  Map as MapLibreMap,
+  NavigationControl,
+} from "maplibre-gl";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { mapActions, mapStore } from "../store/map-store";
 import { useStore } from "../store/solid-zustand";
 
 // OpenFreeMap serves OSM vector tiles with no key, no signup, no quota.
 // Swap for any MapLibre style URL: positron, bright, liberty, fiord.
-const STYLE = import.meta.env.VITE_MAP_STYLE ?? "https://tiles.openfreemap.org/styles/dark";
+const STYLE = "https://tiles.openfreemap.org/styles/dark";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-const setData = (map: maplibregl.Map, id: string, data: GeoJSON.GeoJSON) => {
-  const source = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
+const setData = (map: MapLibreMap, id: string, data: GeoJSON.GeoJSON) => {
+  const source = map.getSource(id) as GeoJSONSource | undefined;
   source?.setData(data);
 };
 
 export function MapView() {
   let container!: HTMLDivElement;
-  const [map, setMap] = createSignal<maplibregl.Map | null>(null);
+  const [map, setMap] = createSignal<MapLibreMap | null>(null);
 
   const route = useStore(mapStore, (s) => s.route);
   const isochrone = useStore(mapStore, (s) => s.isochrone);
@@ -25,14 +29,14 @@ export function MapView() {
   const marks = useStore(mapStore, (s) => [s.origin, s.dest, s.center] as const);
 
   onMount(() => {
-    const instance = new maplibregl.Map({
+    const instance = new MapLibreMap({
       container,
       style: STYLE,
       center: [-73.9857, 40.7484],
       zoom: 13,
     });
 
-    instance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
+    instance.addControl(new NavigationControl({ visualizePitch: true }), "bottom-right");
     instance.on("click", (e) => mapActions.pick({ lng: e.lngLat.lng, lat: e.lngLat.lat }));
     instance.getCanvas().style.cursor = "crosshair";
 

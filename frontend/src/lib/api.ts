@@ -1,6 +1,7 @@
 import type { Feature, FeatureCollection, LineString } from "geojson";
 
-const BASE = import.meta.env.VITE_API_URL ?? "/api";
+// Vite proxies /api to the FastAPI server in dev; same-origin in production.
+const BASE = "/api";
 
 export type LngLat = { lng: number; lat: number };
 export type NetworkType = "drive" | "walk" | "bike" | "all";

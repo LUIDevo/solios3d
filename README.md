@@ -1,19 +1,23 @@
 # ignition
 
-SolidJS + Mapbox GL front end over a FastAPI + OSMnx street-network back end.
+SolidJS + MapLibre GL front end over a FastAPI + OSMnx street-network back end.
 
 ```
-frontend/   Solid + Vite + Tailwind v4 + Zustand + Mapbox GL JS
+frontend/   Solid + Vite + Tailwind v4 + Zustand + MapLibre GL JS
 backend/    FastAPI + OSMnx + NetworkX + numpy/scipy
 ```
 
 ## Setup
 
 ```bash
-make install                                   # venv + npm install
-cp frontend/.env.example frontend/.env         # add your Mapbox token
-make dev                                       # API :8000, web :5173
+make install    # venv + npm install
+make dev        # API :8000, web :5173
 ```
+
+No API keys, no config files. Tiles come from [OpenFreeMap](https://openfreemap.org) —
+keyless, no signup, no quota — and the street data comes from OpenStreetMap via
+Overpass. The basemap is the `STYLE` constant at the top of `MapView.tsx`; swap in
+`positron`, `bright`, `liberty`, `fiord`, or any other MapLibre style URL.
 
 Vite proxies `/api` to `127.0.0.1:8000`, so there is no CORS or base-URL wiring in dev.
 The backend needs Python 3.11–3.13 (OSMnx's geo stack has no 3.14 wheels yet); the
@@ -46,7 +50,7 @@ vars prefixed `IGNITION_`.
 
 **Frontend** — state is one vanilla Zustand store (`src/store/map-store.ts`) holding
 picks, results, and request status; `src/store/solid-zustand.ts` is a 10-line adapter
-turning a store slice into a Solid signal. `MapView.tsx` owns the Mapbox instance and
+turning a store slice into a Solid signal. `MapView.tsx` owns the MapLibre instance and
 pushes store state into GeoJSON sources through `setData` — the map is never
 re-rendered by the framework, only fed. `Panel.tsx` is pure UI over the same store.
 Adding a feature usually means: an endpoint in the router, a method on the store, a
