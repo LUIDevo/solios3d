@@ -39,6 +39,8 @@ wheels yet); the Makefile pins `python3.12`.
 | --- | --- | --- |
 | `GET /api/health` | — | `{"status":"ok"}` |
 | `POST /api/matrix` | `bbox` (or `center`+`dist`), `budget_eur`, `weight` | every building scored, plus the funded selection |
+| `POST /api/region` | `bbox` | building geometry + precomputed shade for a view (independent of budget/weight) |
+| `POST /api/allocate` | `bbox`, `budget_eur`, `weight` | per-building selection keyed by id, plus the headline summary |
 | `POST /api/network` | `center`, `dist`, `network_type` | street edges as GeoJSON |
 | `POST /api/route` | `origin`, `dest`, `network_type` | shortest path + length/duration |
 | `POST /api/isochrone` | `center`, `minutes[]`, `network_type` | travel-time hulls |
@@ -77,14 +79,33 @@ The map fetches the buildings in its own viewport on every `moveend`, debounced,
 there is no fixed study square to fall off the edge of. Three things keep that
 affordable:
 
-- The requested box is clamped to ±1 km of the map centre. Pitch pushes MapLibre's
-  `getBounds()` out toward the horizon, and without the clamp a tilted view asks for
-  half the city.
-- Below zoom 14 the app does not ask at all and says "Zoom in to compute this view".
+- The requested box is clamped to ±5 km of the map centre. Pitch pushes MapLibre's
+  `getBounds()` out toward the horizon, so some clamp is needed, but it can be generous
+  because of the level-of-detail rule below.
+- Below zoom 12 the app does not ask at all and says "Zoom in to compute this view".
 - The server refuses any view holding more than 15000 buildings (`IGNITION_MAX_BUILDINGS`)
   rather than grinding through it, and reports the count back. It is a safety valve for
   absurd viewports, not a routine refusal: a normal view is around 4000. The cap was
   6000 while the shadow pass ran per request, which quietly refused the default view.
+
+**Scoring covers the whole view; drawing does not.** Every input the allocator needs
+(`roof_area`, `street_shade`, `roof_shaded`) is a precomputed column, so scoring needs
+no geometry and costs milliseconds — 199 ms for 68,000 buildings. Projecting, sweeping
+shadows and serialising is what costs, so past `DRAW_LIMIT` (12,000) only the strongest
+candidates get geometry, ranked by the better of their yield and shade percentiles.
+
+That ranking deliberately ignores budget and weight: the frontend caches region
+geometry and re-colours it locally when the sliders move, so what is drawn has to stay
+put as they move. In practice the mask has contained every funded building at every
+view size tested, because funded roofs are high-potential by construction. The decision
+happens *before* projection — projecting 74k geometries and then discarding most of
+them cost 20 s of a wide view.
+
+| view | scored | drawn | /region |
+| --- | --- | --- | --- |
+| ±1 km | 3,102 | 3,102 | 1.2 s |
+| ±3 km | 18,113 | 12,000 | 4.6 s |
+| ±6 km | 74,603 | 12,000 | 6.0 s |
 
 Cast shadows are drawn as a translucent layer under the buildings. For display they are
 not clipped to the street or unioned together — the buildings render on top, so
@@ -93,8 +114,23 @@ cost three seconds a request. The areas behind the *numbers* are the precomputed
 properly clipped ones.
 
 Boxes are snapped to a ~100 m grid before they become a cache key, so a small pan
-reuses the previous result. A cold view costs about 12 s; changing the budget or the
-weight re-runs only the allocation, in tens of milliseconds.
+reuses the previous result.
+
+Geometry and shadows are served separately from the allocation. `POST /api/region`
+returns the building footprints + precomputed shade for a view; `POST /api/allocate`
+returns only the per-building selection (`selected`/`channel`/`level`) for a given
+budget and weight. Because nothing in the region depends on the budget or weight, the
+frontend caches the region (client- and server-side) and re-colours locally when a
+slider moves — it never re-downloads buildings, and the backend never recomputes
+the physics for a region it holds. The region currently under the viewport is pinned
+in the server cache, so a panning session cannot evict what it is rendering.
+
+Shadows are zoom-gated but always fetched: the shade layer is cached with its region
+and only *drawn* once you zoom in past a threshold, so zooming out hides shadows and
+zooming back in shows them instantly with no recalculation.
+
+A cold view costs about 1.7 s; changing the budget or weight re-runs only the
+allocation against the cached region, in tens of milliseconds.
 
 ## The model
 

@@ -5,7 +5,7 @@ import {
   Map as MapLibreMap,
   NavigationControl,
 } from "maplibre-gl";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Bbox, BuildingProps } from "../lib/api";
 import { matrix, matrixStore } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
@@ -15,7 +15,25 @@ const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Buildings are extruded to their real OSM height; nothing is invented. */
 const UNSELECTED = "#211f1b";
+/** Over imagery the near-black neutrals read as holes punched in the photo, so the
+ *  unfunded stock switches to a roof-toned grey and the layer softens slightly. */
+const UNSELECTED_SATELLITE = "#b0a99c";
+const INELIGIBLE_SATELLITE = "#978f84";
 const INELIGIBLE = "#1a1815";
+
+/** Per-feature colour, with neutrals chosen to suit the basemap underneath. */
+function extrusionColour(mode: "matrix" | "satellite") {
+  return [
+    "case",
+    ["!", ["boolean", ["get", "eligible"], true]],
+    mode === "satellite" ? INELIGIBLE_SATELLITE : INELIGIBLE,
+    ["!", ["boolean", ["get", "selected"], false]],
+    mode === "satellite" ? UNSELECTED_SATELLITE : UNSELECTED,
+    ["==", ["get", "channel"], "power"],
+    bandColour("power", ["", "#8d5f00", "#a87200", "#be8800", "#d79b00", "#ebb500"]),
+    bandColour("cooling", ["", "#004020", "#00602f", "#008145", "#00a257", "#42cb80"]),
+  ];
+}
 
 const bandColour = (channel: string, ramp: string[]) => [
   "match",
@@ -25,13 +43,20 @@ const bandColour = (channel: string, ramp: string[]) => [
 ];
 
 /** Below this the viewport covers more city than the shadow pass can chew. */
-const MIN_COMPUTE_ZOOM = 14;
+const MIN_COMPUTE_ZOOM = 12;
 /** Above this the translucent shade layer is drawn. The shade is still fetched and
     cached with every region, so zooming past this threshold shows it instantly —
     nothing is recomputed, only toggled. */
 const SHADOW_ZOOM = 15;
+
+/** Aerial imagery and elevation, both keyless. Esri serves {z}/{y}/{x}, not {z}/{x}/{y}. */
+const SATELLITE_TILES =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+/** Hamburg tops out around 100 m, so relief needs help to read at all. */
+const TERRAIN_EXAGGERATION = 1.6;
 /** Pitch pushes getBounds() out to the horizon, so clamp what we ask for. */
-const MAX_HALF_SPAN_M = 1000;
+const MAX_HALF_SPAN_M = 5000;
 
 /** Is `inner` fully inside `outer`? */
 function covers(outer: Bbox, inner: Bbox): boolean {
@@ -58,6 +83,7 @@ export function MatrixMap() {
 
   const cells = useStore(matrixStore, (s) => s.cells);
   const shade = useStore(matrixStore, (s) => s.shade);
+  const basemap = useStore(matrixStore, (s) => s.basemap);
   const showShadows = useStore(matrixStore, (s) => s.showShadows);
   const selected = useStore(matrixStore, (s) => s.selected);
   const status = useStore(matrixStore, (s) => s.status);
@@ -79,6 +105,31 @@ export function MatrixMap() {
     instance.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
 
     instance.on("load", () => {
+      instance.addSource("satellite", {
+        type: "raster",
+        tiles: [SATELLITE_TILES],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+      });
+      instance.addSource("terrain-dem", {
+        type: "raster-dem",
+        tiles: [TERRAIN_TILES],
+        tileSize: 256,
+        maxzoom: 15,
+        encoding: "terrarium",
+        attribution: "Elevation: Mapzen / AWS Terrain Tiles",
+      });
+      // Added first so the imagery sits under the shade and the buildings, and over
+      // the vector basemap it replaces.
+      instance.addLayer({
+        id: "satellite-tiles",
+        type: "raster",
+        source: "satellite",
+        layout: { visibility: "none" },
+        paint: { "raster-opacity": 1 },
+      });
+
       instance.addSource("cells", { type: "geojson", data: EMPTY });
       instance.addSource("shade", { type: "geojson", data: EMPTY });
 
@@ -98,16 +149,8 @@ export function MatrixMap() {
           "fill-extrusion-height": ["get", "height_m"],
           "fill-extrusion-base": 0,
           "fill-extrusion-vertical-gradient": true,
-          "fill-extrusion-color": [
-            "case",
-            ["!", ["get", "eligible"]],
-            INELIGIBLE,
-            ["!", ["get", "selected"]],
-            UNSELECTED,
-            ["==", ["get", "channel"], "power"],
-            bandColour("power", ["", "#8d5f00", "#a87200", "#be8800", "#d79b00", "#ebb500"]),
-            bandColour("cooling", ["", "#004020", "#00602f", "#008145", "#00a257", "#42cb80"]),
-          ] as never,
+          "fill-extrusion-color": extrusionColour("matrix") as never,
+
         },
       });
 
@@ -184,6 +227,24 @@ export function MatrixMap() {
 
   createEffect(() => {
     const instance = map();
+    const mode = basemap();
+    if (!instance || !instance.getLayer("satellite-tiles")) return;
+    instance.setLayoutProperty(
+      "satellite-tiles", "visibility", mode === "satellite" ? "visible" : "none",
+    );
+    // Draping the imagery over a real elevation mesh is what makes it terrain rather
+    // than a flat photo. The matrix view stays flat on purpose.
+    instance.setTerrain(
+      mode === "satellite"
+        ? { source: "terrain-dem", exaggeration: TERRAIN_EXAGGERATION }
+        : null,
+    );
+    instance.setPaintProperty("cells-extrusion", "fill-extrusion-color", extrusionColour(mode) as never);
+    instance.setPaintProperty("cells-extrusion", "fill-extrusion-opacity", mode === "satellite" ? 0.92 : 1);
+  });
+
+  createEffect(() => {
+    const instance = map();
     if (!instance || !instance.getLayer("cells-focus")) return;
     instance.setFilter("cells-focus", ["==", ["get", "id"], selected()?.id ?? "__none__"]);
   });
@@ -191,6 +252,24 @@ export function MatrixMap() {
   return (
     <>
       <div ref={container} class="h-full w-full" />
+
+      <div class="absolute top-4 left-4 z-10 flex gap-0.5 rounded-[10px] border border-dark-edge bg-dark-surface p-1 shadow-float-dark">
+        <For each={["matrix", "satellite"] as const}>
+          {(mode) => (
+            <button
+              type="button"
+              onClick={() => matrix.setBasemap(mode)}
+              class="h-7 rounded-[7px] px-3 text-[12.5px] capitalize transition"
+              classList={{
+                "bg-dark-tint font-semibold text-dark-text": basemap() === mode,
+                "font-medium text-dark-muted hover:text-dark-text": basemap() !== mode,
+              }}
+            >
+              {mode}
+            </button>
+          )}
+        </For>
+      </div>
       <Show when={tooLarge() || error() || status() === "loading"}>
         <div class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-dark-edge bg-dark-surface px-3 py-2 shadow-float-dark">
           <span class="flex items-center gap-2 text-[12.5px] font-medium text-dark-text">

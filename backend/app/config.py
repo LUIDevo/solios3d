@@ -15,9 +15,9 @@ class Settings(BaseSettings):
     # under the viewport, so a panning session never evicts what it is looking at;
     # this is the budget for all the *other* regions it has visited recently.
     graph_cache_size: int = 24
-    # A safety valve for absurd viewports, not a routine refusal: with the physics
-    # precomputed, 15k costs about 6 s and a normal view is a third of that.
-    max_buildings: int = 15000
+    # A safety valve for absurd viewports. Scoring is columns-only and costs ~200 ms for
+    # 68k buildings; DRAW_ALL_LIMIT in matrix.py governs how many are actually drawn.
+    max_buildings: int = 150000
     # Local OSM extract built by scripts/build_buildings.py. When present nothing is
     # fetched from a remote API; when absent the code falls back to Overpass.
     extract_path: Path = Path("data/buildings-solar.fgb")

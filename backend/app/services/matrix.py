@@ -135,6 +135,36 @@ def _sweep_many(geoms: np.ndarray, offsets: np.ndarray) -> np.ndarray:
     return shapely.convex_hull(shapely.multipoints(both[order], indices=both_index[order]))
 
 
+# Scoring is columns-only and costs milliseconds, so a wide view can be scored in
+# full. Drawing is what costs: projecting, sweeping shadows and serialising. Past this
+# many buildings only the strongest candidates get geometry.
+DRAW_LIMIT = 12000
+
+
+def _potential_rank(values: np.ndarray) -> np.ndarray:
+    """Percentile rank in 0..1, so the two objectives compare on one scale."""
+    if len(values) == 0:
+        return values.astype(float)
+    order = values.argsort()
+    ranks = np.empty(len(values), dtype=float)
+    ranks[order] = np.arange(len(values), dtype=float)
+    return ranks / max(len(values) - 1, 1)
+
+
+def _draw_mask(yield_mwh: np.ndarray, street_shade_m2: np.ndarray) -> np.ndarray:
+    """Indices worth drawing: everything, or the best candidates on either objective.
+
+    The ranking deliberately ignores budget and weight. The frontend caches region
+    geometry and re-colours it locally when the sliders move, so what is drawn has to
+    stay the same as they move or that cache would be invalidated on every drag.
+    """
+    n = len(yield_mwh)
+    if n <= DRAW_LIMIT:
+        return np.arange(n)
+    potential = np.maximum(_potential_rank(yield_mwh), _potential_rank(street_shade_m2))
+    return np.sort(np.argsort(-potential)[:DRAW_LIMIT])
+
+
 def _quantise(values: np.ndarray) -> np.ndarray:
     out = np.zeros(len(values), dtype=int)
     positive = values > 0
@@ -240,6 +270,8 @@ def region_payload(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
     summary = {
         "buildings_total": int(len(b["eligible"])),
         "buildings_eligible": int(b["eligible"].sum()),
+        "buildings_drawn": int(len(b["keep"])),
+        "draw_all": bool(len(b["keep"]) == len(b["eligible"])),
         "mean_roof_shading_pct": (
             round(float(b["shaded_fraction"].mean() * 100), 1) if len(b["eligible"]) else 0.0
         ),
@@ -326,35 +358,57 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float]) -> dict[str, Any
             f"{len(gdf):,} buildings in view, over the {_settings.max_buildings:,} limit. Zoom in."
         )
 
-    projected = ox.projection.project_gdf(gdf)
-
     def _largest(g):
         return max(g.geoms, key=lambda part: part.area) if g.geom_type == "MultiPolygon" else g
 
-    geoms = np.array([_largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
-
-    storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in gdf["levels"]])
-    roof_storeys = np.array([_first_number(v, 0.0) for v in gdf["roof_levels"]])
-    explicit = np.array([_first_number(v, 0.0) for v in gdf["height"]])
-    height = np.maximum(
-        np.where(explicit > 0, explicit,
-                 storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
-        MIN_HEIGHT_M,
-    )
-
-    labels = [
-        (f"{street} {number}".strip() or f"Building {i + 1}")
-        for i, (street, number) in enumerate(zip(gdf["street"], gdf["housenumber"]))
-    ]
+    def _heights_and_labels(frame):
+        """Tag parsing is a Python loop, so only run it over what gets drawn."""
+        storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in frame["levels"]])
+        roof_storeys = np.array([_first_number(v, 0.0) for v in frame["roof_levels"]])
+        explicit = np.array([_first_number(v, 0.0) for v in frame["height"]])
+        height = np.maximum(
+            np.where(explicit > 0, explicit,
+                     storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
+            MIN_HEIGHT_M,
+        )
+        labels = [
+            (f"{street} {number}".strip() or f"Building {i + 1}")
+            for i, (street, number) in enumerate(zip(frame["street"], frame["housenumber"]))
+        ]
+        return storeys, height, labels
 
     lng, lat = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    # Columns written by scripts/precompute.py: the shadow pass is already done.
+
+    # Columns written by scripts/precompute.py: the shadow pass is already done, and
+    # every input the draw mask needs is a column. Deciding what to draw before
+    # projecting matters — projecting and simplifying 74k geometries to then discard
+    # most of them was 20 s of a wide view.
     if {"street_shade", "roof_shaded"}.issubset(gdf.columns):
-        return _assemble(
-            geoms, height, projected.crs, lat, lng, labels, storeys,
-            street_shade_m2=gdf["street_shade"].to_numpy(dtype=float),
-            shaded_fraction=gdf["roof_shaded"].to_numpy(dtype=float),
+        street_shade_m2 = gdf["street_shade"].to_numpy(dtype=float)
+        shaded_fraction = gdf["roof_shaded"].to_numpy(dtype=float)
+        area = gdf["roof_area"].to_numpy(dtype=float)
+        keep = _draw_mask(
+            area * USABLE_ROOF_FRACTION * PANEL_DENSITY_KWP_M2
+            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0,
+            street_shade_m2,
         )
+        sub = gdf.iloc[keep]
+        storeys, height, labels = _heights_and_labels(sub)
+        drawn = ox.projection.project_gdf(sub)
+        drawn_geoms = np.array(
+            [_largest(g).simplify(0.4, preserve_topology=True) for g in drawn.geometry]
+        )
+        return _assemble(
+            drawn_geoms, height, drawn.crs, lat, lng, labels, storeys,
+            street_shade_m2=street_shade_m2,
+            shaded_fraction=shaded_fraction,
+            area=area,
+            keep=keep,
+        )
+
+    storeys, height, labels = _heights_and_labels(gdf)
+    projected = ox.projection.project_gdf(gdf)
+    geoms = np.array([_largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
     return _physics(geoms, height, projected.crs, lat, lng, labels=labels, storeys=storeys)
 
 
@@ -515,13 +569,33 @@ def _assemble(
     street_shade_m2: np.ndarray,
     shaded_fraction: np.ndarray,
     street_shade: np.ndarray | None = None,
+    area: np.ndarray | None = None,
+    keep: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Economics and display geometry, given the shadow numbers from either source."""
-    area = shapely.area(geoms)
-    perimeter = shapely.length(geoms)
+    """Economics and display geometry, given the shadow numbers from either source.
+
+    When `keep` is supplied, `geoms` holds only the drawn buildings and every other
+    array still covers all of them.
+    """
+    if area is None:
+        area = shapely.area(geoms)
+    perimeter = shapely.length(geoms) if keep is None else np.zeros(len(area))
 
     when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
     altitude, azimuth = solar_position(lat, lng, when)
+
+    if keep is None:
+        keep = _draw_mask(
+            area * USABLE_ROOF_FRACTION * PANEL_DENSITY_KWP_M2
+            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0,
+            street_shade_m2,
+        )
+        drawn_geoms = geoms[keep]
+        drawn_height = height[keep]
+    else:
+        # geoms, height, storeys and labels already cover only the drawn buildings
+        drawn_geoms = geoms
+        drawn_height = height
 
     if street_shade is None:
         # Geometry for drawing only; the areas behind the numbers were precomputed.
@@ -529,10 +603,13 @@ def _assemble(
         # so anything falling on a footprint is hidden anyway, and unioning several
         # thousand shadows was three seconds of the request on its own.
         shade_parts = shapely.difference(
-            _sweep_many(geoms, _shadow_offsets(height, altitude, azimuth)), geoms
+            _sweep_many(drawn_geoms, _shadow_offsets(drawn_height, altitude, azimuth)),
+            drawn_geoms,
         )
     else:
-        shade_parts = shapely.get_parts(shapely.union_all(street_shade).simplify(0.5))
+        shade_parts = shapely.get_parts(
+            shapely.union_all(street_shade[keep]).simplify(0.5)
+        )
 
     usable_area = area * USABLE_ROOF_FRACTION
     capacity_kwp = usable_area * PANEL_DENSITY_KWP_M2
@@ -562,7 +639,7 @@ def _assemble(
         if part is not None and part.geom_type == "Polygon" and not part.is_empty
     ]
 
-    latlng = gpd.GeoSeries(geoms, crs=crs).to_crs("EPSG:4326")
+    latlng = gpd.GeoSeries(drawn_geoms, crs=crs).to_crs("EPSG:4326")
     rings = [
         [[round(x, 6), round(y, 6)] for x, y in g.exterior.coords]
         for g in latlng.geometry
@@ -574,6 +651,9 @@ def _assemble(
     return {
         "rings": rings,
         "shade_rings": shade_rings,
+        # rings is indexed by position within `keep`; every other array here is
+        # indexed by building, because scoring still covers all of them.
+        "keep": keep,
         "labels": labels,
         "height": height,
         "area": area,
@@ -603,11 +683,12 @@ def _build_features(
     and re-colours locally when the budget or weight moves.
     """
     features = []
-    for i, ring in enumerate(b["rings"]):
+    for k, i in enumerate(b["keep"]):
+        ring = b["rings"][k]
         props = {
-            "id": b["labels"][i],
-            "height_m": round(float(b["height"][i]), 1),
-            "storeys": int(b["storeys"][i]),
+            "id": b["labels"][k],
+            "height_m": round(float(b["height"][k]), 1),
+            "storeys": int(b["storeys"][k]),
             "roof_area_m2": round(float(b["area"][i])),
             "eligible": bool(b["eligible"][i]),
             "roof_shaded_pct": round(float(b["shaded_fraction"][i]) * 100),

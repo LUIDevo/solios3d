@@ -11,6 +11,8 @@ import {
   type Summary,
 } from "../lib/api";
 
+export type Basemap = "matrix" | "satellite";
+
 export type Status = "idle" | "loading" | "error";
 
 export type MatrixState = {
@@ -21,6 +23,7 @@ export type MatrixState = {
   weight: number;
   /** Whether the translucent street-shade layer is rendered (zoom-gated). */
   showShadows: boolean;
+  basemap: Basemap;
 
   cells: FeatureCollection | null;
   shade: FeatureCollection | null;
@@ -43,6 +46,7 @@ export type MatrixState = {
   setTooLarge: (tooLarge: boolean) => void;
   setCenter: (center: LngLat) => void;
   setShowShadows: (show: boolean) => void;
+  setBasemap: (basemap: Basemap) => void;
   selectCell: (cell: BuildingProps | null) => void;
   run: () => Promise<void>;
 };
@@ -113,6 +117,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     budget: 12_400_000,
     weight: 0.6,
     showShadows: true,
+    basemap: "matrix",
 
     cells: null,
     shade: null,
@@ -140,6 +145,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     setTooLarge: (tooLarge) => set({ tooLarge }),
     setCenter: (center) => set({ center }),
     setShowShadows: (showShadows) => set({ showShadows }),
+    setBasemap: (basemap) => set({ basemap }),
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
