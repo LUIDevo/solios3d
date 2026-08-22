@@ -73,6 +73,23 @@ and, once throttled, up to a minute.
 | moving the power/cooling weight | 8–12 s | 0.12 s |
 | buildings per km² | ~600 (Overpass) · 23–137 (tiles) | ~1030 (full extract) |
 
+## Basemaps
+
+Two views, switched from the control in the map's top-left corner.
+
+**Matrix** is the default: a near-black vector basemap with the building stock in dark
+neutrals, so the funded roofs are the only bright thing on screen.
+
+**Satellite** drapes Esri World Imagery over a real elevation mesh — AWS Terrain Tiles
+in terrarium encoding, exaggerated 1.6× because Hamburg barely breaks 100 m. Buildings
+keep their real heights and stand on the terrain. Both sources are keyless, like
+everything else here, and both are attributed in the map's own attribution control.
+
+The building neutrals change with the basemap. Near-black massing over aerial imagery
+reads as holes punched in the photo, so on satellite the unfunded stock switches to a
+roof-toned grey at 0.92 layer opacity while the funded roofs keep their channel
+colours.
+
 ## Coverage
 
 The map fetches the buildings in its own viewport on every `moveend`, debounced, so

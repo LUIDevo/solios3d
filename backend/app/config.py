@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     max_buildings: int = 150000
     # Local OSM extract built by scripts/build_buildings.py. When present nothing is
     # fetched from a remote API; when absent the code falls back to Overpass.
+    # Unshaded annual yield per kWp. A property of latitude and climate, not of code.
+    specific_yield: float = 950.0
     extract_path: Path = Path("data/buildings-solar.fgb")
 
 

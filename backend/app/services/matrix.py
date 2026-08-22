@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import threading
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
@@ -48,7 +48,8 @@ MIN_HEIGHT_M = 3.0
 # --- solar / financial constants (documented placeholders) -------------------
 USABLE_ROOF_FRACTION = 0.65      # setbacks, plant, access
 PANEL_DENSITY_KWP_M2 = 0.20      # ~200 W per usable m²
-SPECIFIC_YIELD_KWH_KWP = 950.0   # northern Germany, unshaded
+# City-specific: northern Germany ~950, New York ~1300. Set IGNITION_SPECIFIC_YIELD.
+SPECIFIC_YIELD_KWH_KWP = _settings.specific_yield
 CAPEX_EUR_PER_KWP = 1400.0       # large roof; small roofs cost more, see below
 SMALL_ROOF_COST_PREMIUM = 0.35
 MIN_ROOF_AREA_M2 = 60.0          # below this a rooftop array is not worth mobilising
@@ -77,6 +78,16 @@ def _first_number(value: Any, fallback: float) -> float:
         return n if 0 <= n < 200 else fallback
     except (TypeError, ValueError):
         return fallback
+
+
+def design_moment(hour: float, lng: float) -> datetime:
+    """A local-solar-time hour, expressed in UTC.
+
+    The design hours are meant as "3 in the afternoon where the city is". Passing them
+    straight to a UTC clock only worked because Hamburg sits near the meridian; in New
+    York it would have modelled 11 a.m. and pointed every shadow the wrong way.
+    """
+    return datetime(*DESIGN_DATE, tzinfo=timezone.utc) + timedelta(hours=hour - lng / 15.0)
 
 
 def solar_position(lat: float, lng: float, when: datetime) -> tuple[float, float]:
@@ -482,7 +493,7 @@ def _physics(
     area = shapely.area(geoms)
 
     # --- cooling: real shadows on the street at the design hour ---------------
-    when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
+    when = design_moment(COOLING_HOUR, lng)
     altitude, azimuth = solar_position(lat, lng, when)
 
     footprint_union = shapely.union_all(geoms)
@@ -507,7 +518,7 @@ def _physics(
 
     shaded_fraction = np.zeros(len(geoms))
     for hour in YIELD_HOURS:
-        alt, az = solar_position(lat, lng, datetime(*DESIGN_DATE, hour, tzinfo=timezone.utc))
+        alt, az = solar_position(lat, lng, design_moment(hour, lng))
         if alt <= 3:
             continue
         for band in range(band_count):
@@ -581,7 +592,7 @@ def _assemble(
         area = shapely.area(geoms)
     perimeter = shapely.length(geoms) if keep is None else np.zeros(len(area))
 
-    when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
+    when = design_moment(COOLING_HOUR, lng)
     altitude, azimuth = solar_position(lat, lng, when)
 
     if keep is None:
