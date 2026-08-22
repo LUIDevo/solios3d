@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import type { CellProps } from "../lib/api";
+import type { BuildingProps } from "../lib/api";
 import { euro, group } from "../lib/format";
 import { matrix, matrixStore } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
@@ -10,10 +10,10 @@ export function Drawer() {
   const cells = useStore(matrixStore, (s) => s.cells);
   const selected = useStore(matrixStore, (s) => s.selected);
 
-  const rows = (): CellProps[] => {
+  const rows = (): BuildingProps[] => {
     const features = cells()?.features ?? [];
     return features
-      .map((f) => f.properties as unknown as CellProps)
+      .map((f) => f.properties as unknown as BuildingProps)
       .filter((p) => p.selected)
       .sort((a, b) => b.capital_eur - a.capital_eur);
   };
@@ -21,7 +21,7 @@ export function Drawer() {
   return (
     <div class="absolute inset-x-0 bottom-0 z-10 flex h-[268px] flex-col overflow-hidden rounded-t-[14px] border-t border-edge bg-surface shadow-drawer">
       <div class="flex h-[50px] flex-none items-center gap-2.5 border-b border-rowline px-[18px]">
-        <span class="text-[15px] font-semibold tracking-[-0.02em]">Funded cells</span>
+        <span class="text-[15px] font-semibold tracking-[-0.02em]">Funded roofs</span>
         <span class="flex h-[22px] items-center rounded-md bg-tint px-2 font-mono text-[11.5px] text-ink-70">
           {rows().length}
         </span>
@@ -32,9 +32,9 @@ export function Drawer() {
       <div
         class={`grid ${COLUMNS} h-[30px] flex-none items-center px-[18px] text-[12px] font-medium text-ink-50`}
       >
-        <span>Cell</span>
+        <span>Address</span>
         <span>Channel</span>
-        <span class="text-right">Roofs</span>
+        <span class="text-right">Height</span>
         <span class="text-right">Capacity</span>
         <span class="text-right">Yield</span>
         <span class="text-right">Cooling</span>
@@ -79,7 +79,7 @@ export function Drawer() {
                   </span>
                 </span>
                 <span class="text-right font-mono text-[11.5px] tracking-[-0.02em] text-ink-70">
-                  {cell.roofs}
+                  {cell.height_m} m
                 </span>
                 <span class="text-right font-mono text-[11.5px] tracking-[-0.02em] text-ink-70">
                   {group(cell.capacity_kwp)} kWp

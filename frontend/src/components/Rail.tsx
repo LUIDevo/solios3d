@@ -1,10 +1,8 @@
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import { euro, fixed, group } from "../lib/format";
 import { matrix, matrixStore } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
-const CELL_SIZES = [80, 110, 150];
-const RADII = [600, 900, 1200];
 
 function Card(props: { label: string; aside?: string; children: unknown }) {
   return (
@@ -20,39 +18,9 @@ function Card(props: { label: string; aside?: string; children: unknown }) {
   );
 }
 
-function Segmented<T extends number>(props: {
-  options: T[];
-  value: T;
-  suffix: string;
-  onPick: (value: T) => void;
-}) {
-  return (
-    <div class="mt-2 flex gap-0.5 rounded-[9px] bg-tint p-[3px]">
-      <For each={props.options}>
-        {(option) => (
-          <button
-            type="button"
-            onClick={() => props.onPick(option)}
-            class="flex h-[26px] flex-1 items-center justify-center rounded-[7px] text-[12.5px] transition"
-            classList={{
-              "bg-surface font-semibold shadow-card": props.value === option,
-              "font-medium text-ink-50 hover:text-ink": props.value !== option,
-            }}
-          >
-            {option}
-            {props.suffix}
-          </button>
-        )}
-      </For>
-    </div>
-  );
-}
-
 export function Rail() {
   const weight = useStore(matrixStore, (s) => s.weight);
   const budget = useStore(matrixStore, (s) => s.budget);
-  const cellM = useStore(matrixStore, (s) => s.cellM);
-  const dist = useStore(matrixStore, (s) => s.dist);
   const summary = useStore(matrixStore, (s) => s.summary);
   const status = useStore(matrixStore, (s) => s.status);
   const error = useStore(matrixStore, (s) => s.error);
@@ -159,10 +127,11 @@ export function Rail() {
         </div>
       </Card>
 
-      <Card label="Grid" aside={summary() ? `${summary()!.cells_total} cells` : undefined}>
-        <Segmented options={CELL_SIZES} value={cellM()} suffix=" m" onPick={matrix.setCellM} />
-        <div class="mt-3 text-[13px] font-medium text-ink-50">Study radius</div>
-        <Segmented options={RADII} value={dist()} suffix=" m" onPick={matrix.setDist} />
+      <Card label="In view" aside={summary() ? `${summary()!.buildings_eligible} eligible` : undefined}>
+        <div class="mt-1.5 text-[19px] font-bold tracking-[-0.03em] tabular-nums">
+          {summary() ? group(summary()!.buildings_total) : "—"}{" "}
+          <span class="text-[12.5px] font-normal text-ink-50">buildings</span>
+        </div>
       </Card>
 
       <button
@@ -192,7 +161,7 @@ export function Rail() {
           <div class="rounded-[10px] border border-edge bg-surface px-[15px] pt-[11px] pb-3 shadow-card">
             <div class="flex items-center justify-between">
               <span class="text-[13px] font-medium text-ink-50">Result</span>
-              <span class="font-mono text-[11px] text-ink-50">{s().cells_selected} cells</span>
+              <span class="font-mono text-[11px] text-ink-50">{s().roofs_selected} roofs</span>
             </div>
 
             <div class="border-b border-rowline pt-[9px] pb-2">

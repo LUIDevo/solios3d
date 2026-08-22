@@ -6,36 +6,46 @@ const BASE = "/api";
 export type LngLat = { lng: number; lat: number };
 export type Channel = "power" | "cooling";
 
-export type CellProps = {
+export type BuildingProps = {
   id: string;
   channel: Channel;
   level: number;
   selected: boolean;
-  roofs: number;
+  eligible: boolean;
+  height_m: number;
+  storeys: number;
   roof_area_m2: number;
+  roof_shaded_pct: number;
   capacity_kwp: number;
   yield_mwh: number;
+  street_shade_m2: number;
   cooling_c: number;
   capital_eur: number;
 };
 
+/** Kept for the panels that are parked while the map is the focus. */
+export type CellProps = BuildingProps;
+
 export type Summary = {
-  cells_total: number;
-  cells_selected: number;
+  buildings_total: number;
+  buildings_eligible: number;
   roofs_selected: number;
   capacity_kwp: number;
   yield_gwh: number;
   cooling_c: number;
+  street_shade_ha: number;
+  mean_roof_shading_pct: number;
   capital_eur: number;
   budget_eur: number;
   budget_used: number;
-  cell_m: number;
+  sun: { altitude: number; azimuth: number; hour: number };
 };
+
+export type Bbox = [west: number, south: number, east: number, north: number];
 
 export type MatrixRequest = {
   center: LngLat;
-  dist: number;
-  cell_m: number;
+  bbox: Bbox | null;
   budget_eur: number;
   weight: number;
 };
@@ -48,8 +58,7 @@ export async function fetchMatrix(req: MatrixRequest, signal?: AbortSignal): Pro
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       center: { lat: req.center.lat, lng: req.center.lng },
-      dist: req.dist,
-      cell_m: req.cell_m,
+      bbox: req.bbox,
       budget_eur: req.budget_eur,
       weight: req.weight,
     }),

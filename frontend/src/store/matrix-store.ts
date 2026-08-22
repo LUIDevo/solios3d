@@ -1,29 +1,29 @@
 import type { FeatureCollection } from "geojson";
 import { createStore } from "zustand/vanilla";
-import { fetchMatrix, type CellProps, type LngLat, type Summary } from "../lib/api";
+import { fetchMatrix, type Bbox, type BuildingProps, type LngLat, type Summary } from "../lib/api";
 
 export type Status = "idle" | "loading" | "error";
 
 export type MatrixState = {
   center: LngLat;
-  dist: number;
-  cellM: number;
+  bbox: Bbox | null;
+  tooLarge: boolean;
   budget: number;
   weight: number;
 
   cells: FeatureCollection | null;
   summary: Summary | null;
-  selected: CellProps | null;
+  selected: BuildingProps | null;
   status: Status;
   error: string | null;
   lastRunMs: number | null;
 
   setWeight: (weight: number) => void;
   setBudget: (budget: number) => void;
-  setDist: (dist: number) => void;
-  setCellM: (cellM: number) => void;
+  setBbox: (bbox: Bbox) => void;
+  setTooLarge: (tooLarge: boolean) => void;
   setCenter: (center: LngLat) => void;
-  selectCell: (cell: CellProps | null) => void;
+  selectCell: (cell: BuildingProps | null) => void;
   run: () => Promise<void>;
 };
 
@@ -43,8 +43,8 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
 
   return {
     center: { lat: 53.5503, lng: 9.9337 },
-    dist: 900,
-    cellM: 110,
+    bbox: null,
+    tooLarge: false,
     budget: 12_400_000,
     weight: 0.6,
 
@@ -63,26 +63,26 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
       set({ budget });
       scheduleRun(400);
     },
-    setDist: (dist) => {
-      set({ dist });
-      scheduleRun(0);
+    setBbox: (bbox) => {
+      const previous = get().bbox;
+      // Ignore sub-pixel jitter from easeTo settling.
+      if (previous && previous.every((v, i) => Math.abs(v - (bbox[i] ?? v)) < 1e-5)) return;
+      set({ bbox, tooLarge: false });
+      scheduleRun(450);
     },
-    setCellM: (cellM) => {
-      set({ cellM });
-      scheduleRun(0);
-    },
+    setTooLarge: (tooLarge) => set({ tooLarge }),
     setCenter: (center) => set({ center }),
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
-      const { center, dist, cellM, budget, weight } = get();
+      const { center, bbox, budget, weight } = get();
       inflight?.abort();
       inflight = new AbortController();
       const startedAt = performance.now();
       set({ status: "loading", error: null });
       try {
         const { geojson, summary } = await fetchMatrix(
-          { center, dist, cell_m: cellM, budget_eur: budget, weight },
+          { center, bbox, budget_eur: budget, weight },
           inflight.signal,
         );
         set({

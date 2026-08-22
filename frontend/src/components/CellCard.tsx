@@ -27,7 +27,7 @@ export function CellCard() {
           <div class="border-b border-dark-edge px-[14px] pt-3 pb-[11px]">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[14px] font-semibold tracking-[-0.02em] text-dark-text">
-                Cell {c().id}
+                {c().id}
               </span>
               <button
                 type="button"
@@ -39,11 +39,13 @@ export function CellCard() {
               </button>
             </div>
             <div class="mt-[3px] text-[12px] text-dark-muted">
-              {c().roofs} roofs · {group(c().roof_area_m2)} m² ·{" "}
+              {c().storeys} storeys · {group(c().roof_area_m2)} m² ·{" "}
               {c().selected ? "in the plan" : "not funded"}
             </div>
           </div>
           <div class="px-[14px] pt-1.5 pb-[11px]">
+            <Row label="Height" value={`${c().height_m} m`} />
+            <Row label="Roof in shadow" value={`${c().roof_shaded_pct} %`} />
             <Row label="Capacity" value={`${group(c().capacity_kwp)} kWp`} />
             <Row label="Annual yield" value={`${group(c().yield_mwh)} MWh`} dot="#dea645" />
             <Row label="Street cooling" value={`${c().cooling_c.toFixed(2)} °C`} dot="#007e4b" />

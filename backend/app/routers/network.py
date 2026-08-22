@@ -58,9 +58,9 @@ def matrix(req: schemas.MatrixRequest) -> schemas.MatrixResponse:
             req.center.lat,
             req.center.lng,
             dist=req.dist,
-            cell_m=req.cell_m,
             budget_eur=req.budget_eur,
             weight=req.weight,
+            bbox=tuple(req.bbox) if req.bbox else None,
         )
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

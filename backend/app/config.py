@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     max_dist_m: int = 5000
     # Number of street networks held in memory at once.
     graph_cache_size: int = 8
+    # Above this the shadow pass takes long enough that refusing is kinder.
+    max_buildings: int = 6000
 
 
 @lru_cache
