@@ -13,21 +13,29 @@ import { useStore } from "../store/solid-zustand";
 /** The two vector basemaps; satellite is a raster draped over the active one. */
 const VECTOR_STYLE: Record<"dark" | "light", string> = {
   dark: "https://tiles.openfreemap.org/styles/dark",
-  light: "https://tiles.openfreemap.org/styles/bright",
+  // CARTO Positron: a clean, desaturated light basemap. The brighter "bright" style
+  // has saturated water and parks that fight the building overlay and read as "map
+  // with blobs on top". Positron's muted ground is the light-mode equivalent of the
+  // dark style's near-black canvas.
+  light: "https://tiles.openfreemap.org/styles/positron",
 };
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Unfunded building massing, chosen to suit the basemap underneath. */
 const UNSELECTED = "#211f1b";          // near-black on the dark vector basemap
 const INELIGIBLE = "#1a1815";
-const UNSELECTED_LIGHT = "#33312c";    // dark warm grey so massing reads on off-white
-const INELIGIBLE_LIGHT = "#67645c";
+const UNSELECTED_LIGHT = "#8a877f";   // soft warm grey massing that sits IN the light map
+const INELIGIBLE_LIGHT = "#b4b1a9";
 /** Over imagery the near-black neutrals read as holes punched in the photo, so the
  *  unfunded stock switches to a roof-toned grey and the layer softens slightly. */
 const UNSELECTED_SATELLITE = "#b0a99c";
 const INELIGIBLE_SATELLITE = "#978f84";
 const FOCUS_LIGHT = "#1d1c19";         // a hairline ring that survives on a light map
 const FOCUS_DARK = "#f5f4f0";
+const SHADE_DARK = "#0f8a4f";           // deep green shade reads as a cool glow on dark
+const SHADE_LIGHT = "#0f8a4f";          // softer (lower opacity) so it reads as shade on light
+const SHADE_OPACITY_DARK = 0.3;
+const SHADE_OPACITY_LIGHT = 0.18;
 
 /** Per-feature colour, with neutrals chosen to suit the basemap underneath. */
 function extrusionColour(mode: Basemap) {
@@ -93,13 +101,16 @@ function studyBbox(map: MapLibreMap): Bbox {
  *  changes and again after every style (re)load. */
 function applyBasemap(m: MapLibreMap, mode: Basemap) {
   const satellite = mode === "satellite";
+  const light = mode === "light";
   m.setLayoutProperty("satellite-tiles", "visibility", satellite ? "visible" : "none");
   // Draping the imagery over a real elevation mesh is what makes it terrain rather
   // than a flat photo. The vector views stay flat on purpose.
   m.setTerrain(satellite ? { source: "terrain-dem", exaggeration: TERRAIN_EXAGGERATION } : null);
   m.setPaintProperty("cells-extrusion", "fill-extrusion-color", extrusionColour(mode) as never);
   m.setPaintProperty("cells-extrusion", "fill-extrusion-opacity", satellite ? 0.92 : 1);
-  m.setPaintProperty("cells-focus", "line-color", mode === "light" ? FOCUS_LIGHT : FOCUS_DARK);
+  m.setPaintProperty("cells-focus", "line-color", light ? FOCUS_LIGHT : FOCUS_DARK);
+  m.setPaintProperty("shade-fill", "fill-color", light ? SHADE_LIGHT : SHADE_DARK);
+  m.setPaintProperty("shade-fill", "fill-opacity", light ? SHADE_OPACITY_LIGHT : SHADE_OPACITY_DARK);
 }
 
 /** Add every custom source and layer. Idempotent so it can run on the initial style
@@ -146,7 +157,7 @@ function mountLayers(m: MapLibreMap) {
       id: "shade-fill",
       type: "fill",
       source: "shade",
-      paint: { "fill-color": "#0f8a4f", "fill-opacity": 0.3 },
+      paint: { "fill-color": SHADE_DARK, "fill-opacity": SHADE_OPACITY_DARK },
     });
   }
   if (!m.getLayer("cells-extrusion")) {
@@ -195,6 +206,9 @@ export function MatrixMap() {
   const cells = useStore(matrixStore, (s) => s.cells);
   const shade = useStore(matrixStore, (s) => s.shade);
   const basemap = useStore(matrixStore, (s) => s.basemap);
+  const cities = useStore(matrixStore, (s) => s.cities);
+  const city = useStore(matrixStore, (s) => s.city);
+  const centre = useStore(matrixStore, (s) => s.center);
   const showShadows = useStore(matrixStore, (s) => s.showShadows);
   const selected = useStore(matrixStore, (s) => s.selected);
   const status = useStore(matrixStore, (s) => s.status);
@@ -265,6 +279,8 @@ export function MatrixMap() {
     syncViewport(instance);
     syncShadows(instance);
 
+    void matrix.loadCities();
+
     onCleanup(() => instance.remove());
   });
 
@@ -309,6 +325,16 @@ export function MatrixMap() {
 
   const dark = () => basemap() !== "light";
 
+  // Picking a city recentres the map; the viewport sync then loads its buildings.
+  createEffect(() => {
+    const instance = map();
+    const target = centre();
+    if (!instance || !city()) return;
+    const at = instance.getCenter();
+    if (Math.abs(at.lng - target.lng) < 0.01 && Math.abs(at.lat - target.lat) < 0.01) return;
+    instance.jumpTo({ center: [target.lng, target.lat], zoom: 15.1 });
+  });
+
   return (
     <>
       <div
@@ -342,6 +368,20 @@ export function MatrixMap() {
           )}
         </For>
       </div>
+      <Show when={cities().length > 1}>
+        <select
+          value={city() ?? ""}
+          onChange={(e) => matrix.setCity(e.currentTarget.value)}
+          class="absolute top-4 left-[232px] z-10 h-9 rounded-[10px] border px-3 text-[12.5px] font-medium shadow-float outline-none"
+          classList={{
+            "border-dark-edge bg-dark-surface text-dark-text shadow-float-dark": dark(),
+            "border-edge bg-surface text-ink": !dark(),
+          }}
+        >
+          <For each={cities()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
+        </select>
+      </Show>
+
       <Show when={tooLarge() || error() || status() === "loading"}>
         <div
           class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border px-3 py-2 shadow-float"

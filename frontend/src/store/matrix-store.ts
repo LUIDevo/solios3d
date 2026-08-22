@@ -237,3 +237,8 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
 });
 
 export const matrix = matrixStore.getState();
+
+// Handle for driving state from the console (and from tests) in dev.
+if (import.meta.env.DEV) {
+  (window as unknown as { __store?: typeof matrixStore }).__store = matrixStore;
+}
