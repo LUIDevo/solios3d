@@ -2,16 +2,18 @@ import type { FeatureCollection } from "geojson";
 import { createStore } from "zustand/vanilla";
 import {
   fetchAllocate,
+  fetchCities,
   fetchRegion,
   type Allocation,
   type Bbox,
+  type City,
   type BuildingProps,
   type LngLat,
   type RegionData,
   type Summary,
 } from "../lib/api";
 
-export type Basemap = "matrix" | "satellite";
+export type Basemap = "dark" | "light" | "satellite";
 
 export type Status = "idle" | "loading" | "error";
 
@@ -24,6 +26,8 @@ export type MatrixState = {
   /** Whether the translucent street-shade layer is rendered (zoom-gated). */
   showShadows: boolean;
   basemap: Basemap;
+  city: string | null;
+  cities: City[];
 
   cells: FeatureCollection | null;
   shade: FeatureCollection | null;
@@ -47,6 +51,8 @@ export type MatrixState = {
   setCenter: (center: LngLat) => void;
   setShowShadows: (show: boolean) => void;
   setBasemap: (basemap: Basemap) => void;
+  setCity: (id: string) => void;
+  loadCities: () => Promise<void>;
   selectCell: (cell: BuildingProps | null) => void;
   run: () => Promise<void>;
 };
@@ -117,7 +123,9 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     budget: 12_400_000,
     weight: 0.6,
     showShadows: true,
-    basemap: "matrix",
+    basemap: "dark",
+    city: null,
+    cities: [],
 
     cells: null,
     shade: null,
@@ -146,6 +154,34 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     setCenter: (center) => set({ center }),
     setShowShadows: (showShadows) => set({ showShadows }),
     setBasemap: (basemap) => set({ basemap }),
+
+    loadCities: async () => {
+      const cities = await fetchCities();
+      if (!cities.length) return;
+      const current = get().city ?? cities[0]!.id;
+      const city = cities.find((c) => c.id === current) ?? cities[0]!;
+      set({ cities, city: city.id, center: { lat: city.lat, lng: city.lng }, budget: city.budget_eur });
+    },
+
+    setCity: (id) => {
+      const city = get().cities.find((c) => c.id === id);
+      if (!city || id === get().city) return;
+      // Regions are keyed by bbox alone, so they have to go: the same coordinates
+      // mean different buildings in a different city.
+      set({
+        city: id,
+        center: { lat: city.lat, lng: city.lng },
+        budget: city.budget_eur,
+        regions: {},
+        currentRegionKey: null,
+        cells: null,
+        shade: null,
+        summary: null,
+        selected: null,
+        bbox: null,
+        error: null,
+      });
+    },
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
@@ -169,7 +205,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
             key = existing[0];
             region = existing[1];
           } else {
-            const res = await fetchRegion(snapped, signal);
+            const res = await fetchRegion(snapped, get().city, signal);
             region = {
               bbox: res.summary.region_bbox as Bbox,
               geojson: res.geojson,
@@ -182,7 +218,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         const current = region;
 
         // --- allocation: budget/weight only, never re-downloads geometry ---
-        const { allocation, summary } = await fetchAllocate(current.bbox, budget, weight, signal);
+        const { allocation, summary } = await fetchAllocate(current.bbox, get().city, budget, weight, signal);
         set({
           cells: applyAllocation(current.geojson, allocation),
           shade: current.shade,

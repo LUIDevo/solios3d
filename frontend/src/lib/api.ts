@@ -94,6 +94,23 @@ export type Allocation = Record<
 
 export type AllocateData = { allocation: Allocation; summary: Summary };
 
+export type City = {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  specific_yield: number;
+  budget_eur: number;
+};
+
+/** Cities this install has data for. Empty means `make data` has not been run. */
+export async function fetchCities(): Promise<City[]> {
+  const res = await fetch(`${BASE}/cities`);
+  if (!res.ok) return [];
+  const payload = (await res.json()) as { cities: City[] };
+  return payload.cities ?? [];
+}
+
 async function handle<T>(res: Response, signal?: AbortSignal): Promise<T> {
   if (!res.ok) {
     const payload = (await res.json().catch(() => null)) as { detail?: string } | null;
@@ -104,12 +121,13 @@ async function handle<T>(res: Response, signal?: AbortSignal): Promise<T> {
 
 export async function fetchRegion(
   bbox: Bbox,
+  city: string | null,
   signal?: AbortSignal,
 ): Promise<RegionData> {
   const res = await fetch(`${BASE}/region`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ bbox }),
+    body: JSON.stringify({ bbox, city }),
     signal,
   });
   return handle<RegionData>(res, signal);
@@ -117,6 +135,7 @@ export async function fetchRegion(
 
 export async function fetchAllocate(
   bbox: Bbox,
+  city: string | null,
   budget_eur: number,
   weight: number,
   signal?: AbortSignal,
@@ -124,7 +143,7 @@ export async function fetchAllocate(
   const res = await fetch(`${BASE}/allocate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ bbox, budget_eur, weight }),
+    body: JSON.stringify({ bbox, budget_eur, weight, city }),
     signal,
   });
   return handle<AllocateData>(res, signal);

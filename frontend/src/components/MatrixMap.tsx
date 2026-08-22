@@ -7,28 +7,40 @@ import {
 } from "maplibre-gl";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Bbox, BuildingProps } from "../lib/api";
-import { matrix, matrixStore } from "../store/matrix-store";
+import { matrix, matrixStore, type Basemap } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
-const STYLE = "https://tiles.openfreemap.org/styles/dark";
+/** The two vector basemaps; satellite is a raster draped over the active one. */
+const VECTOR_STYLE: Record<"dark" | "light", string> = {
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  light: "https://tiles.openfreemap.org/styles/bright",
+};
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-/** Buildings are extruded to their real OSM height; nothing is invented. */
-const UNSELECTED = "#211f1b";
+/** Unfunded building massing, chosen to suit the basemap underneath. */
+const UNSELECTED = "#211f1b";          // near-black on the dark vector basemap
+const INELIGIBLE = "#1a1815";
+const UNSELECTED_LIGHT = "#33312c";    // dark warm grey so massing reads on off-white
+const INELIGIBLE_LIGHT = "#67645c";
 /** Over imagery the near-black neutrals read as holes punched in the photo, so the
  *  unfunded stock switches to a roof-toned grey and the layer softens slightly. */
 const UNSELECTED_SATELLITE = "#b0a99c";
 const INELIGIBLE_SATELLITE = "#978f84";
-const INELIGIBLE = "#1a1815";
+const FOCUS_LIGHT = "#1d1c19";         // a hairline ring that survives on a light map
+const FOCUS_DARK = "#f5f4f0";
 
 /** Per-feature colour, with neutrals chosen to suit the basemap underneath. */
-function extrusionColour(mode: "matrix" | "satellite") {
+function extrusionColour(mode: Basemap) {
+  const unselected =
+    mode === "satellite" ? UNSELECTED_SATELLITE : mode === "light" ? UNSELECTED_LIGHT : UNSELECTED;
+  const ineligible =
+    mode === "satellite" ? INELIGIBLE_SATELLITE : mode === "light" ? INELIGIBLE_LIGHT : INELIGIBLE;
   return [
     "case",
     ["!", ["boolean", ["get", "eligible"], true]],
-    mode === "satellite" ? INELIGIBLE_SATELLITE : INELIGIBLE,
+    ineligible,
     ["!", ["boolean", ["get", "selected"], false]],
-    mode === "satellite" ? UNSELECTED_SATELLITE : UNSELECTED,
+    unselected,
     ["==", ["get", "channel"], "power"],
     bandColour("power", ["", "#8d5f00", "#a87200", "#be8800", "#d79b00", "#ebb500"]),
     bandColour("cooling", ["", "#004020", "#00602f", "#008145", "#00a257", "#42cb80"]),
@@ -77,9 +89,108 @@ function studyBbox(map: MapLibreMap): Bbox {
   ];
 }
 
+/** Push the current basemap/theme into the map's layers. Called whenever the mode
+ *  changes and again after every style (re)load. */
+function applyBasemap(m: MapLibreMap, mode: Basemap) {
+  const satellite = mode === "satellite";
+  m.setLayoutProperty("satellite-tiles", "visibility", satellite ? "visible" : "none");
+  // Draping the imagery over a real elevation mesh is what makes it terrain rather
+  // than a flat photo. The vector views stay flat on purpose.
+  m.setTerrain(satellite ? { source: "terrain-dem", exaggeration: TERRAIN_EXAGGERATION } : null);
+  m.setPaintProperty("cells-extrusion", "fill-extrusion-color", extrusionColour(mode) as never);
+  m.setPaintProperty("cells-extrusion", "fill-extrusion-opacity", satellite ? 0.92 : 1);
+  m.setPaintProperty("cells-focus", "line-color", mode === "light" ? FOCUS_LIGHT : FOCUS_DARK);
+}
+
+/** Add every custom source and layer. Idempotent so it can run on the initial style
+ *  load and again after a runtime setStyle() rebuilds the map's style. */
+function mountLayers(m: MapLibreMap) {
+  const state = matrixStore.getState();
+
+  if (!m.getSource("satellite")) {
+    m.addSource("satellite", {
+      type: "raster",
+      tiles: [SATELLITE_TILES],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+    });
+  }
+  if (!m.getSource("terrain-dem")) {
+    m.addSource("terrain-dem", {
+      type: "raster-dem",
+      tiles: [TERRAIN_TILES],
+      tileSize: 256,
+      maxzoom: 15,
+      encoding: "terrarium",
+      attribution: "Elevation: Mapzen / AWS Terrain Tiles",
+    });
+  }
+  // Added first so the imagery sits under the shade and the buildings, and over the
+  // vector basemap it replaces.
+  if (!m.getLayer("satellite-tiles")) {
+    m.addLayer({
+      id: "satellite-tiles",
+      type: "raster",
+      source: "satellite",
+      layout: { visibility: "none" },
+      paint: { "raster-opacity": 1 },
+    });
+  }
+  if (!m.getSource("cells")) m.addSource("cells", { type: "geojson", data: EMPTY });
+  if (!m.getSource("shade")) m.addSource("shade", { type: "geojson", data: EMPTY });
+
+  // Ground shadows first, so the buildings stand on top of them.
+  if (!m.getLayer("shade-fill")) {
+    m.addLayer({
+      id: "shade-fill",
+      type: "fill",
+      source: "shade",
+      paint: { "fill-color": "#0f8a4f", "fill-opacity": 0.3 },
+    });
+  }
+  if (!m.getLayer("cells-extrusion")) {
+    m.addLayer({
+      id: "cells-extrusion",
+      type: "fill-extrusion",
+      source: "cells",
+      paint: {
+        "fill-extrusion-height": ["get", "height_m"],
+        "fill-extrusion-base": 0,
+        "fill-extrusion-vertical-gradient": true,
+        "fill-extrusion-color": extrusionColour(state.basemap) as never,
+      },
+    });
+  }
+  if (!m.getLayer("cells-focus")) {
+    m.addLayer({
+      id: "cells-focus",
+      type: "line",
+      source: "cells",
+      filter: ["==", ["get", "id"], "__none__"],
+      paint: { "line-color": FOCUS_DARK, "line-width": 2 },
+    });
+  }
+
+  // A soft ground plane so the study area reads as a place, not a float.
+  m.setLight({ anchor: "viewport", color: "#fff8ec", intensity: 0.32, position: [1.4, 200, 34] });
+
+  // A style reload replaces sources/layers with empty ones, so re-apply the cached
+  // data, the theme, and the focus ring after every mount.
+  applyBasemap(m, state.basemap);
+  (m.getSource("cells") as GeoJSONSource | undefined)?.setData(state.cells ?? EMPTY);
+  (m.getSource("shade") as GeoJSONSource | undefined)?.setData(
+    state.showShadows ? (state.shade ?? EMPTY) : EMPTY,
+  );
+  m.setFilter("cells-focus", ["==", ["get", "id"], state.selected?.id ?? "__none__"]);
+}
+
 export function MatrixMap() {
   let container!: HTMLDivElement;
   const [map, setMap] = createSignal<MapLibreMap | null>(null);
+  // The vector style currently loaded on the map; lets us avoid a wasteful setStyle
+  // reload when the mode is unchanged.
+  let currentVectorStyle = VECTOR_STYLE.dark;
 
   const cells = useStore(matrixStore, (s) => s.cells);
   const shade = useStore(matrixStore, (s) => s.shade);
@@ -90,10 +201,31 @@ export function MatrixMap() {
   const error = useStore(matrixStore, (s) => s.error);
   const tooLarge = useStore(matrixStore, (s) => s.tooLarge);
 
+  // The study area follows the viewport; the server reads it from a local extract.
+  const syncViewport = (m: MapLibreMap) => {
+    if (m.getZoom() < MIN_COMPUTE_ZOOM) {
+      matrix.setTooLarge(true);
+      return;
+    }
+    const bbox = studyBbox(m);
+    // Rendering the result makes the map go idle again. Without this the redraw
+    // would request the same view forever. After a failure the stored bbox is not
+    // trustworthy, though: skipping on it left the map permanently empty.
+    const { bbox: computed, status: last } = matrixStore.getState();
+    if (computed && covers(computed, bbox) && last !== "error") {
+      // Zooming back in from too-far-out lands here, so the warning has to be
+      // cleared on the way past or it hangs around over a perfectly good view.
+      matrix.setTooLarge(false);
+      return;
+    }
+    matrix.setBbox(bbox);
+  };
+  const syncShadows = (m: MapLibreMap) => matrix.setShowShadows(m.getZoom() >= SHADOW_ZOOM);
+
   onMount(() => {
     const instance = new MapLibreMap({
       container,
-      style: STYLE,
+      style: VECTOR_STYLE.dark,
       center: [matrix.center.lng, matrix.center.lat],
       zoom: 15.1,
       pitch: 56,
@@ -104,112 +236,34 @@ export function MatrixMap() {
 
     instance.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
 
-    instance.on("load", () => {
-      instance.addSource("satellite", {
-        type: "raster",
-        tiles: [SATELLITE_TILES],
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
-      });
-      instance.addSource("terrain-dem", {
-        type: "raster-dem",
-        tiles: [TERRAIN_TILES],
-        tileSize: 256,
-        maxzoom: 15,
-        encoding: "terrarium",
-        attribution: "Elevation: Mapzen / AWS Terrain Tiles",
-      });
-      // Added first so the imagery sits under the shade and the buildings, and over
-      // the vector basemap it replaces.
-      instance.addLayer({
-        id: "satellite-tiles",
-        type: "raster",
-        source: "satellite",
-        layout: { visibility: "none" },
-        paint: { "raster-opacity": 1 },
-      });
+    // Mount the custom layers on the initial load and again after any runtime
+    // setStyle() rebuilds the style. Idempotent, so double-firing is harmless.
+    instance.on("load", () => mountLayers(instance));
+    instance.on("style.load", () => mountLayers(instance));
 
-      instance.addSource("cells", { type: "geojson", data: EMPTY });
-      instance.addSource("shade", { type: "geojson", data: EMPTY });
-
-      // Ground shadows first, so the buildings stand on top of them.
-      instance.addLayer({
-        id: "shade-fill",
-        type: "fill",
-        source: "shade",
-        paint: { "fill-color": "#0f8a4f", "fill-opacity": 0.3 },
-      });
-
-      instance.addLayer({
-        id: "cells-extrusion",
-        type: "fill-extrusion",
-        source: "cells",
-        paint: {
-          "fill-extrusion-height": ["get", "height_m"],
-          "fill-extrusion-base": 0,
-          "fill-extrusion-vertical-gradient": true,
-          "fill-extrusion-color": extrusionColour("matrix") as never,
-
-        },
-      });
-
-      instance.addLayer({
-        id: "cells-focus",
-        type: "line",
-        source: "cells",
-        filter: ["==", ["get", "id"], "__none__"],
-        paint: { "line-color": "#f5f4f0", "line-width": 2 },
-      });
-
-      // A soft ground plane so the study area reads as a place, not a float.
-      instance.setLight({ anchor: "viewport", color: "#fff8ec", intensity: 0.32, position: [1.4, 200, 34] });
-
-      instance.on("click", "cells-extrusion", (e: MapMouseEvent & { features?: unknown[] }) => {
-        const feature = e.features?.[0] as { properties: BuildingProps } | undefined;
-        if (feature) matrix.selectCell(feature.properties);
-      });
-      instance.on("mouseenter", "cells-extrusion", () => {
-        instance.getCanvas().style.cursor = "pointer";
-      });
-      instance.on("mouseleave", "cells-extrusion", () => {
-        instance.getCanvas().style.cursor = "";
-      });
-
-      const syncShadows = (m: MapLibreMap) => matrix.setShowShadows(m.getZoom() >= SHADOW_ZOOM);
-      instance.on("zoom", () => syncShadows(instance));
-
-      setMap(instance);
-      syncViewport(instance);
-      syncShadows(instance);
-      // Handle for driving the map from the console (and from tests) in dev.
-      if (import.meta.env.DEV) {
-        (window as unknown as { __map?: MapLibreMap }).__map = instance;
-      }
+    instance.on("click", "cells-extrusion", (e: MapMouseEvent & { features?: unknown[] }) => {
+      const feature = e.features?.[0] as { properties: BuildingProps } | undefined;
+      if (feature) matrix.selectCell(feature.properties);
+    });
+    instance.on("mouseenter", "cells-extrusion", () => {
+      instance.getCanvas().style.cursor = "pointer";
+    });
+    instance.on("mouseleave", "cells-extrusion", () => {
+      instance.getCanvas().style.cursor = "";
     });
 
-    // The study area follows the viewport; the server reads it from a local extract.
-    const syncViewport = (m: MapLibreMap) => {
-      if (m.getZoom() < MIN_COMPUTE_ZOOM) {
-        matrix.setTooLarge(true);
-        return;
-      }
-      const bbox = studyBbox(m);
-      // Rendering the result makes the map go idle again. Without this the redraw
-      // would request the same view forever. After a failure the stored bbox is not
-      // trustworthy, though: skipping on it left the map permanently empty.
-      const { bbox: computed, status: last } = matrixStore.getState();
-      if (computed && covers(computed, bbox) && last !== "error") {
-        // Zooming back in from too-far-out lands here, so the warning has to be
-        // cleared on the way past or it hangs around over a perfectly good view.
-        matrix.setTooLarge(false);
-        return;
-      }
-      matrix.setBbox(bbox);
-    };
+    instance.on("zoom", () => syncShadows(instance));
     // "idle" rather than "moveend": tiles for the new view have finished parsing by
     // then, so querySourceFeatures actually has something to return.
     instance.on("idle", () => syncViewport(instance));
+
+    // Handle for driving the map from the console (and from tests) in dev.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __map?: MapLibreMap }).__map = instance;
+    }
+    setMap(instance);
+    syncViewport(instance);
+    syncShadows(instance);
 
     onCleanup(() => instance.remove());
   });
@@ -227,20 +281,24 @@ export function MatrixMap() {
 
   createEffect(() => {
     const instance = map();
+    if (!instance) return;
     const mode = basemap();
-    if (!instance || !instance.getLayer("satellite-tiles")) return;
-    instance.setLayoutProperty(
-      "satellite-tiles", "visibility", mode === "satellite" ? "visible" : "none",
-    );
-    // Draping the imagery over a real elevation mesh is what makes it terrain rather
-    // than a flat photo. The matrix view stays flat on purpose.
-    instance.setTerrain(
-      mode === "satellite"
-        ? { source: "terrain-dem", exaggeration: TERRAIN_EXAGGERATION }
-        : null,
-    );
-    instance.setPaintProperty("cells-extrusion", "fill-extrusion-color", extrusionColour(mode) as never);
-    instance.setPaintProperty("cells-extrusion", "fill-extrusion-opacity", mode === "satellite" ? 0.92 : 1);
+    // Switching between the two vector styles rebuilds the whole map style, which
+    // drops our layers; mountLayers restores them via the style.load listener.
+    const vectorTarget = mode === "satellite" ? null : VECTOR_STYLE[mode];
+    if (vectorTarget && vectorTarget !== currentVectorStyle) {
+      currentVectorStyle = vectorTarget;
+      instance.setStyle(vectorTarget);
+      return;
+    }
+    // Same style (or satellite): just re-paint the overlay, terrain and extrusion.
+    if (
+      instance.getLayer("satellite-tiles") &&
+      instance.getLayer("cells-extrusion") &&
+      instance.getLayer("cells-focus")
+    ) {
+      applyBasemap(instance, mode);
+    }
   });
 
   createEffect(() => {
@@ -249,20 +307,34 @@ export function MatrixMap() {
     instance.setFilter("cells-focus", ["==", ["get", "id"], selected()?.id ?? "__none__"]);
   });
 
+  const dark = () => basemap() !== "light";
+
   return (
     <>
-      <div ref={container} class="h-full w-full" />
+      <div
+        ref={container}
+        class="h-full w-full"
+        classList={{ light: basemap() === "light" }}
+      />
 
-      <div class="absolute top-4 left-4 z-10 flex gap-0.5 rounded-[10px] border border-dark-edge bg-dark-surface p-1 shadow-float-dark">
-        <For each={["matrix", "satellite"] as const}>
+      <div
+        class="absolute top-4 left-4 z-10 flex gap-0.5 rounded-[10px] border p-1 shadow-float"
+        classList={{
+          "border-dark-edge bg-dark-surface shadow-float-dark": dark(),
+          "border-edge bg-surface": !dark(),
+        }}
+      >
+        <For each={["dark", "light", "satellite"] as const}>
           {(mode) => (
             <button
               type="button"
               onClick={() => matrix.setBasemap(mode)}
               class="h-7 rounded-[7px] px-3 text-[12.5px] capitalize transition"
               classList={{
-                "bg-dark-tint font-semibold text-dark-text": basemap() === mode,
-                "font-medium text-dark-muted hover:text-dark-text": basemap() !== mode,
+                "bg-dark-tint font-semibold text-dark-text": basemap() === mode && dark(),
+                "bg-tint font-semibold text-ink": basemap() === mode && !dark(),
+                "font-medium text-dark-muted hover:text-dark-text": basemap() !== mode && dark(),
+                "font-medium text-ink-50 hover:text-ink": basemap() !== mode && !dark(),
               }}
             >
               {mode}
@@ -271,13 +343,23 @@ export function MatrixMap() {
         </For>
       </div>
       <Show when={tooLarge() || error() || status() === "loading"}>
-        <div class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border border-dark-edge bg-dark-surface px-3 py-2 shadow-float-dark">
-          <span class="flex items-center gap-2 text-[12.5px] font-medium text-dark-text">
+        <div
+          class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border px-3 py-2 shadow-float"
+          classList={{
+            "border-dark-edge bg-dark-surface shadow-float-dark": dark(),
+            "border-edge bg-surface": !dark(),
+          }}
+        >
+          <span
+            class="flex items-center gap-2 text-[12.5px] font-medium"
+            classList={{ "text-dark-text": dark(), "text-ink": !dark() }}
+          >
             <span
               class="size-[7px] rounded-full"
               classList={{
                 "bg-solar": status() === "loading",
-                "bg-dark-muted": tooLarge() && status() !== "loading",
+                "bg-dark-muted": tooLarge() && status() !== "loading" && dark(),
+                "bg-ink-50": tooLarge() && status() !== "loading" && !dark(),
                 "bg-cooling": !tooLarge() && status() === "error",
               }}
             />

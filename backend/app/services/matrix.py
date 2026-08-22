@@ -21,12 +21,15 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from pathlib import Path
+
 import numpy as np
 import osmnx as ox
 import shapely
 from shapely import STRtree
 from shapely.geometry import box
 
+from app.cities import get as get_city
 from app.config import get_settings
 from app.services.graph import GraphError
 
@@ -224,7 +227,7 @@ def _region_key(region_bbox: tuple[float, float, float, float]) -> tuple:
     return ("region",) + tuple(round(v, 4) for v in region_bbox)
 
 
-def get_region(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+def get_region(bbox: tuple[float, float, float, float], city_id: str | None = None) -> dict[str, Any]:
     """The region covering `bbox`, loading a padded region when none is cached.
 
     Loading — reading the extract, running the physics — is the expensive part and
@@ -234,10 +237,11 @@ def get_region(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
     """
     global _active_key
     bbox = tuple(bbox)
+    city = get_city(city_id)
     with _lock:
         key, region = None, None
         for k in reversed(list(_cache.keys())):
-            if _covers(_cache[k]["bbox"], bbox):
+            if _cache[k].get("city") == city["id"] and _covers(_cache[k]["bbox"], bbox):
                 key, region = k, _cache[k]
                 break
         if region is not None:
@@ -247,16 +251,17 @@ def get_region(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
         return region
 
     region_bbox = _snap_bbox(_pad_bbox(bbox, REGION_PAD_M))
-    local = _read_extract(region_bbox)
+    local = _read_extract(region_bbox, city)
     if local is not None:
-        region = _from_extract(local, region_bbox)
+        region = _from_extract(local, region_bbox, city)
     else:
         lat = (bbox[1] + bbox[3]) / 2
         lng = (bbox[0] + bbox[2]) / 2
         region = _load_buildings(lat, lng, _settings.max_dist_m, region_bbox)
     region["bbox"] = region_bbox
+    region["city"] = city["id"]
 
-    key = _region_key(region_bbox)
+    key = (city["id"],) + _region_key(region_bbox)
     with _lock:
         _cache[key] = region
         _active_key = key
@@ -270,14 +275,14 @@ def get_region(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
     return region
 
 
-def region_payload(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+def region_payload(bbox: tuple[float, float, float, float], city_id: str | None = None) -> dict[str, Any]:
     """Geometry + precomputed shade for a view, served from a cached region.
 
     Budget and weight do not change any of this, so the frontend caches it once per
     region and re-colours locally when the sliders move instead of re-downloading
     every building.
     """
-    b = get_region(bbox)
+    b = get_region(bbox, city_id)
     summary = {
         "buildings_total": int(len(b["eligible"])),
         "buildings_eligible": int(b["eligible"].sum()),
@@ -300,7 +305,8 @@ def region_payload(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
 
 
 def allocate_view(
-    bbox: tuple[float, float, float, float], budget_eur: float, weight: float
+    bbox: tuple[float, float, float, float], budget_eur: float, weight: float,
+    city_id: str | None = None,
 ) -> dict[str, Any]:
     """Re-run only the greedy allocation against a cached region.
 
@@ -308,7 +314,7 @@ def allocate_view(
     physics. Returns per-building selection keyed by id for the frontend to merge
     into the geometry it already holds.
     """
-    region = get_region(bbox)
+    region = get_region(bbox, city_id)
     result = _allocate(region, budget_eur, weight)
     allocation = {
         f["properties"]["id"]: {
@@ -340,17 +346,17 @@ def build_matrix(
     dist = min(dist, _settings.max_dist_m)
     if bbox is None:
         bbox = _pad_bbox((lng, lat, lng, lat), dist)
-    region = get_region(bbox)
+    region = get_region(bbox, city_id)
     result = _allocate(region, budget_eur, weight)
     result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
     return result
 
 
-def _read_extract(bbox: tuple[float, float, float, float]):
+def _read_extract(bbox: tuple[float, float, float, float], city: dict[str, Any] | None = None):
     """Buildings for a view, straight off local disk via the FlatGeobuf index."""
     import pyogrio
 
-    path = _settings.extract_path
+    path = Path(city["extract"]) if city else _settings.extract_path
     if not path.exists():
         return None
     try:
@@ -359,7 +365,7 @@ def _read_extract(bbox: tuple[float, float, float, float]):
         raise GraphError(f"could not read the local extract: {exc}") from exc
 
 
-def _from_extract(gdf, bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, Any] | None = None) -> dict[str, Any]:
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
     if gdf.empty:
@@ -415,6 +421,7 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float]) -> dict[str, Any
             shaded_fraction=shaded_fraction,
             area=area,
             keep=keep,
+            specific_yield=(city or {}).get("specific_yield", SPECIFIC_YIELD_KWH_KWP),
         )
 
     storeys, height, labels = _heights_and_labels(gdf)
@@ -582,6 +589,7 @@ def _assemble(
     street_shade: np.ndarray | None = None,
     area: np.ndarray | None = None,
     keep: np.ndarray | None = None,
+    specific_yield: float = SPECIFIC_YIELD_KWH_KWP,
 ) -> dict[str, Any]:
     """Economics and display geometry, given the shadow numbers from either source.
 
@@ -624,8 +632,7 @@ def _assemble(
 
     usable_area = area * USABLE_ROOF_FRACTION
     capacity_kwp = usable_area * PANEL_DENSITY_KWP_M2
-    specific_yield = SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction)
-    yield_mwh = capacity_kwp * specific_yield / 1000.0
+    yield_mwh = capacity_kwp * specific_yield * (1.0 - shaded_fraction) / 1000.0
 
     # Mobilising a small roof costs more per kWp than a large one.
     size = np.clip(area / max(np.quantile(area, 0.95), 1e-9), 0.0, 1.0)

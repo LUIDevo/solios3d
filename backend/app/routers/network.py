@@ -75,7 +75,7 @@ def region(req: schemas.RegionRequest) -> schemas.RegionResponse:
     locally when the sliders move. The region is pinned in the cache while active.
     """
     try:
-        result = matrix_service.region_payload(tuple(req.bbox))
+        result = matrix_service.region_payload(tuple(req.bbox), req.city)
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return schemas.RegionResponse(**result)
@@ -90,7 +90,15 @@ def allocate(req: schemas.AllocateRequest) -> schemas.AllocateResponse:
     holds, so moving a slider does not re-download buildings.
     """
     try:
-        result = matrix_service.allocate_view(tuple(req.bbox), req.budget_eur, req.weight)
+        result = matrix_service.allocate_view(tuple(req.bbox), req.budget_eur, req.weight, req.city)
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return schemas.AllocateResponse(**result)
+
+
+@router.get("/cities")
+def cities() -> dict[str, list[dict[str, object]]]:
+    """Cities this install has data for, for the picker in the map."""
+    from app import cities as city_registry
+
+    return {"cities": city_registry.available()}

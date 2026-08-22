@@ -52,3 +52,16 @@ body {
 .maplibregl-ctrl-attrib a {
   color: var(--color-dark-muted);
 }
+
+/* Light mode: match the map's off-white vector style and restyle the chrome that
+   MapLibre paints (attribution, the canvas behind tiles while a style is loading). */
+.maplibregl-map.light {
+  background: #f8f4f0;
+}
+.light .maplibregl-ctrl-attrib {
+  background: rgb(255 255 255 / 0.85) !important;
+  color: var(--color-ink-50);
+}
+.light .maplibregl-ctrl-attrib a {
+  color: var(--color-ink-50);
+}
