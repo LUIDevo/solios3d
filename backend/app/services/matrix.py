@@ -16,6 +16,7 @@ another's street shade are attributed to both.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 import threading
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
@@ -352,11 +353,29 @@ def build_matrix(
     return result
 
 
+@lru_cache(maxsize=16)
+def _extract_bounds(path: str) -> tuple[float, float, float, float]:
+    import pyogrio
+
+    return tuple(pyogrio.read_info(path)["total_bounds"])
+
+
 def _read_extract(bbox: tuple[float, float, float, float], city: dict[str, Any] | None = None):
     """Buildings for a view, straight off local disk via the FlatGeobuf index."""
     import pyogrio
 
     path = Path(city["extract"]) if city else _settings.extract_path
+
+    # The precomputed file covers a study area, not the whole metro. Outside it, or
+    # straddling its edge, fall back to the full extract and pay for the physics at
+    # request time — a partial answer is worse than a slow one, because it silently
+    # truncates the city at an invisible line.
+    raw = Path(city["raw"]) if city and city.get("raw") else None
+    if path.exists() and not _covers(_extract_bounds(str(path)), bbox):
+        if raw is not None and raw.exists():
+            path = raw
+    if not path.exists():
+        path = raw if raw is not None and raw.exists() else path
     if not path.exists():
         return None
     try:

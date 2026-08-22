@@ -237,10 +237,13 @@ export function MatrixMap() {
   const syncShadows = (m: MapLibreMap) => matrix.setShowShadows(m.getZoom() >= SHADOW_ZOOM);
 
   onMount(() => {
+    // Read the centre fresh rather than the module-load snapshot, so the map opens
+    // on the city chosen on the landing page.
+    const { center } = matrixStore.getState();
     const instance = new MapLibreMap({
       container,
       style: VECTOR_STYLE.dark,
-      center: [matrix.center.lng, matrix.center.lat],
+      center: [center.lng, center.lat],
       zoom: 15.1,
       pitch: 56,
       bearing: -28,

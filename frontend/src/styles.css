@@ -41,6 +41,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Landing page: the brand rises into view, then the search follows it up. */
+@keyframes logo-enter {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+.enter-logo {
+  animation: logo-enter 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* MapLibre sets position: relative on its container from an unlayered stylesheet,
    which beats Tailwind's layered utilities. Size the container, never position it. */
 .maplibregl-ctrl-attrib {

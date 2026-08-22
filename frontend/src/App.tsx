@@ -1,13 +1,16 @@
+import { createSignal, Show } from "solid-js";
 import { MatrixMap } from "./components/MatrixMap";
+import { Welcome } from "./components/Welcome";
 
-// Stripped back to the map while it is the thing being worked on. Header, Rail,
-// Drawer, Legend and CellCard still exist under src/components and still compile;
-// they are simply not mounted.
 export function App() {
-  // The map drives the first fetch once it knows its own viewport.
+  // The landing page runs first; the chosen city is pinned in the store before the
+  // map mounts, so it centres on that city's data.
+  const [ready, setReady] = createSignal(false);
   return (
     <main class="relative h-full w-full overflow-hidden bg-dark-ground">
-      <MatrixMap />
+      <Show when={ready()} fallback={<Welcome onDone={() => setReady(true)} />}>
+        <MatrixMap />
+      </Show>
     </main>
   );
 }

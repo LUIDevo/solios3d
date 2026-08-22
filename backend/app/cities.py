@@ -18,6 +18,9 @@ CITY_SPECS: list[dict[str, Any]] = [
         "lat": 40.7295,
         "lng": -73.9965,
         "extract": "data/nyc-solar.fgb",
+        "wider": "data/nyc-solar-wide.fgb",
+        # Full metro, no precomputed physics. Used wherever `extract` runs out.
+        "raw": "data/nyc-buildings.fgb",
         "specific_yield": 1300.0,
         "budget_eur": 40_000_000.0,
     },
@@ -27,6 +30,7 @@ CITY_SPECS: list[dict[str, Any]] = [
         "lat": 53.5503,
         "lng": 9.9337,
         "extract": "data/buildings-solar.fgb",
+        "raw": "data/buildings.fgb",
         "specific_yield": 950.0,
         "budget_eur": 12_400_000.0,
     },
@@ -34,7 +38,20 @@ CITY_SPECS: list[dict[str, Any]] = [
 
 
 def available() -> list[dict[str, Any]]:
-    return [c for c in CITY_SPECS if Path(c["extract"]).exists()]
+    """Cities with data, each pointed at the widest precomputed file it has.
+
+    `wider` is written by a longer precompute run; when it appears, it simply takes
+    over from the smaller study-area file on the next server start.
+    """
+    out = []
+    for spec in CITY_SPECS:
+        city = dict(spec)
+        wider = city.get("wider")
+        if wider and Path(wider).exists():
+            city["extract"] = wider
+        if Path(city["extract"]).exists():
+            out.append(city)
+    return out
 
 
 def get(city_id: str | None) -> dict[str, Any]:
