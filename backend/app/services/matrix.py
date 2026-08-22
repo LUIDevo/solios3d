@@ -200,13 +200,14 @@ def _heat_relief(shade: np.ndarray) -> np.ndarray:
     Scaled on the 95th percentile rather than the maximum: one freak shader would
     otherwise flatten every other building to nearly nothing.
     """
-    positive = shade[shade > 0]
-    if positive.size == 0:
+    top = float(shade.max()) if shade.size else 0.0
+    if top <= 0:
         return np.zeros_like(shade, dtype=float)
-    reference = float(np.quantile(positive, 0.95))
-    if reference <= 0:
-        return np.zeros_like(shade, dtype=float)
-    return HEAT_RELIEF_MAX_C * np.clip(shade / reference, 0.0, 1.5)
+    # Square root rather than a linear ramp with a clip. Shade-hours are heavy-tailed,
+    # and the funded set is by definition drawn from the tail, so a clipped linear
+    # scale pinned every funded roof to the same number and the column read as a
+    # constant. The compression keeps them apart across the whole range.
+    return HEAT_RELIEF_MAX_C * np.sqrt(np.clip(shade / top, 0.0, 1.0))
 
 
 def _share(values: np.ndarray) -> np.ndarray:

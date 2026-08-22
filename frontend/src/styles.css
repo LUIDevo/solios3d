@@ -26,6 +26,31 @@
   --color-dark-tint: #26241f;
   --color-dark-text: #f5f4f0;
   --color-dark-muted: #9c9a93;
+  /* Channel colours lifted for a dark ground: the paper-tuned pair is too low
+     contrast once it sits on #0c0b09. */
+  --color-solar-lit: #ebb500;
+  --color-cooling-lit: #42cb80;
+
+  /* Instrument palette, after the ARC leaderboard: near-black ground, hairline
+     edges, and a few saturated hues that only ever carry data. */
+  --color-arc-ground: #0d0d0d;
+  --color-arc-panel: #151515;
+  --color-arc-edge: #2b2b2b;
+  --color-arc-line: #202020;
+  --color-arc-text: #ececec;
+  --color-arc-muted: #8b8b8b;
+  --color-arc-green: #3ecf5a;
+  --color-arc-orange: #f5a623;
+  --color-arc-blue: #4a9eff;
+
+  /* Same structure inverted, for the light basemap. */
+  --color-lite-panel: #ffffff;
+  --color-lite-edge: #e4e2de;
+  --color-lite-line: #efedea;
+  --color-lite-text: #141414;
+  --color-lite-muted: #6b6b6b;
+  --color-lite-green: #1f9d3c;
+  --color-lite-orange: #b8760a;
 
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;

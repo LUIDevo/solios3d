@@ -17,8 +17,11 @@ CITY_SPECS: list[dict[str, Any]] = [
         "label": "New York",
         "lat": 40.7295,
         "lng": -73.9965,
-        "extract": "data/nyc-solar.fgb",
-        "wider": "data/nyc-solar-wide.fgb",
+        "extracts": [
+            "data/nyc-solar-walk.fgb",
+            "data/nyc-solar-wide.fgb",
+            "data/nyc-solar.fgb",
+        ],
         # Full metro, no precomputed physics. Used wherever `extract` runs out.
         "raw": "data/nyc-buildings.fgb",
         "specific_yield": 1300.0,
@@ -29,7 +32,7 @@ CITY_SPECS: list[dict[str, Any]] = [
         "label": "Toronto",
         "lat": 43.6532,
         "lng": -79.3832,
-        "extract": "data/toronto-solar.fgb",
+        "extracts": ["data/toronto-solar-walk.fgb", "data/toronto-solar.fgb"],
         "raw": "data/toronto-buildings.fgb",
         "specific_yield": 1150.0,
         "budget_eur": 25_000_000.0,
@@ -39,7 +42,7 @@ CITY_SPECS: list[dict[str, Any]] = [
         "label": "Hamburg",
         "lat": 53.5503,
         "lng": 9.9337,
-        "extract": "data/buildings-solar.fgb",
+        "extracts": ["data/hamburg-solar-walk.fgb", "data/buildings-solar.fgb"],
         "raw": "data/buildings.fgb",
         "specific_yield": 950.0,
         "budget_eur": 12_400_000.0,
@@ -56,9 +59,12 @@ def available() -> list[dict[str, Any]]:
     out = []
     for spec in CITY_SPECS:
         city = dict(spec)
-        wider = city.get("wider")
-        if wider and Path(wider).exists():
-            city["extract"] = wider
+        # First candidate that exists wins, so a freshly built model file takes over
+        # from the older one without any config change.
+        city["extract"] = next(
+            (p for p in city.get("extracts", []) if Path(p).exists()),
+            city.get("extracts", [""])[0],
+        )
         if Path(city["extract"]).exists():
             out.append(city)
         elif city.get("raw") and Path(city["raw"]).exists():

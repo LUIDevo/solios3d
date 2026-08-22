@@ -5,7 +5,7 @@ import {
   Map as MapLibreMap,
   NavigationControl,
 } from "maplibre-gl";
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Bbox, BuildingProps } from "../lib/api";
 import { matrix, matrixStore, type Basemap, spawnBbox } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
@@ -22,7 +22,7 @@ const VECTOR_STYLE: Record<"dark" | "light", string> = {
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
 /** Unfunded building massing, chosen to suit the basemap underneath. */
-const UNSELECTED = "#211f1b";          // near-black on the dark vector basemap
+const UNSELECTED = "#232323";          // near-black on the dark vector basemap
 const INELIGIBLE = "#1a1815";
 const UNSELECTED_LIGHT = "#8a877f";   // soft warm grey massing that sits IN the light map
 const INELIGIBLE_LIGHT = "#b4b1a9";
@@ -50,8 +50,8 @@ function extrusionColour(mode: Basemap) {
     ["!", ["boolean", ["get", "selected"], false]],
     unselected,
     ["==", ["get", "channel"], "power"],
-    bandColour("power", ["", "#8d5f00", "#a87200", "#be8800", "#d79b00", "#ebb500"]),
-    bandColour("cooling", ["", "#004020", "#00602f", "#008145", "#00a257", "#42cb80"]),
+    bandColour("power", ["", "#6b4708", "#9c6a0d", "#c98a15", "#e79f1e", "#f5a623"]),
+    bandColour("cooling", ["", "#12401f", "#1a6b2f", "#248f3f", "#31b34d", "#3ecf5a"]),
   ];
 }
 
@@ -206,7 +206,6 @@ export function MatrixMap() {
   const cells = useStore(matrixStore, (s) => s.cells);
   const shade = useStore(matrixStore, (s) => s.shade);
   const basemap = useStore(matrixStore, (s) => s.basemap);
-  const cities = useStore(matrixStore, (s) => s.cities);
   const city = useStore(matrixStore, (s) => s.city);
   const centre = useStore(matrixStore, (s) => s.center);
   const showShadows = useStore(matrixStore, (s) => s.showShadows);
@@ -257,7 +256,7 @@ export function MatrixMap() {
       attributionControl: { compact: true },
     });
 
-    instance.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
+    instance.addControl(new NavigationControl({ visualizePitch: true }), "bottom-right");
 
     // Mount the custom layers on the initial load and again after any runtime
     // setStyle() rebuilds the style. Idempotent, so double-firing is harmless.
@@ -352,48 +351,9 @@ export function MatrixMap() {
         classList={{ light: basemap() === "light" }}
       />
 
-      <div
-        class="absolute top-4 left-4 z-10 flex gap-0.5 rounded-[10px] border p-1 shadow-float"
-        classList={{
-          "border-dark-edge bg-dark-surface shadow-float-dark": dark(),
-          "border-edge bg-surface": !dark(),
-        }}
-      >
-        <For each={["dark", "light", "satellite"] as const}>
-          {(mode) => (
-            <button
-              type="button"
-              onClick={() => matrix.setBasemap(mode)}
-              class="h-7 rounded-[7px] px-3 text-[12.5px] capitalize transition"
-              classList={{
-                "bg-dark-tint font-semibold text-dark-text": basemap() === mode && dark(),
-                "bg-tint font-semibold text-ink": basemap() === mode && !dark(),
-                "font-medium text-dark-muted hover:text-dark-text": basemap() !== mode && dark(),
-                "font-medium text-ink-50 hover:text-ink": basemap() !== mode && !dark(),
-              }}
-            >
-              {mode}
-            </button>
-          )}
-        </For>
-      </div>
-      <Show when={cities().length > 1}>
-        <select
-          value={city() ?? ""}
-          onChange={(e) => matrix.setCity(e.currentTarget.value)}
-          class="absolute top-4 left-[232px] z-10 h-9 rounded-[10px] border px-3 text-[12.5px] font-medium shadow-float outline-none"
-          classList={{
-            "border-dark-edge bg-dark-surface text-dark-text shadow-float-dark": dark(),
-            "border-edge bg-surface text-ink": !dark(),
-          }}
-        >
-          <For each={cities()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
-        </select>
-      </Show>
-
       <Show when={tooLarge() || error() || status() === "loading"}>
         <div
-          class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border px-3 py-2 shadow-float"
+          class="pointer-events-none absolute top-4 left-[356px] z-10 rounded-lg border px-3 py-2 shadow-float"
           classList={{
             "border-dark-edge bg-dark-surface shadow-float-dark": dark(),
             "border-edge bg-surface": !dark(),

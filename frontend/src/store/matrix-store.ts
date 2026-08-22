@@ -197,6 +197,10 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         const { allocation, summary } = await fetchAllocate(
           region.bbox, id, city.budget_eur, get().weight,
         );
+        // Picking a second city before the first has answered used to let the older
+        // response land last, writing its centre and its buildings over the city the
+        // user actually chose — the label said one city while the map showed another.
+        if (get().city !== id) return;
         set({
           regions: pruneRegions({ ...get().regions, [key]: region }),
           currentRegionKey: key,
@@ -210,7 +214,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         });
       } catch {
         // Not fatal: the map will just load it the usual way on arrival.
-        set({ prefetch: "idle" });
+        if (get().city === id) set({ prefetch: "idle" });
       }
     },
 
@@ -270,7 +274,9 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         const current = region;
 
         // --- allocation: budget/weight only, never re-downloads geometry ---
-        const { allocation, summary } = await fetchAllocate(current.bbox, get().city, budget, weight, signal);
+        const requested = get().city;
+        const { allocation, summary } = await fetchAllocate(current.bbox, requested, budget, weight, signal);
+        if (get().city !== requested) return;
         set({
           cells: applyAllocation(current.geojson, allocation),
           shade: current.shade,

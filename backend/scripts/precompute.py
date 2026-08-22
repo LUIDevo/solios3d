@@ -42,7 +42,7 @@ from app.services.matrix import (  # noqa: E402
 # Hours of the heat window, in local solar time, and how much shade at each is worth.
 # Pedestrian heat stress peaks mid-afternoon, so shade at 15:00 counts for more than
 # the same square metre at 11:00.
-HEAT_HOURS = {11: 0.6, 12: 0.8, 13: 1.0, 14: 1.0, 15: 0.9, 16: 0.7, 17: 0.5}
+HEAT_HOURS = {11: 0.7, 13: 1.0, 15: 1.0, 17: 0.6}
 
 CHUNK_M = 1500      # tile size for the batch pass
 HALO_M = 250        # neighbours outside the tile that can still cast onto it
@@ -57,18 +57,22 @@ def walkway_shade(geoms, height, lat, lng, surfaces):
     the same on each; the weights ride along with the geometry.
     """
     total = np.zeros(len(geoms))
-    for surface, surface_weight in surfaces:
-        if surface is None or surface.is_empty:
+    usable = [(g, w) for g, w in surfaces if g is not None and not g.is_empty]
+    if not usable:
+        return total
+    # Sweep once per hour, then intersect against each surface class. Sweeping inside
+    # the class loop recomputed the same shadows for every class.
+    for hour, hour_weight in HEAT_HOURS.items():
+        alt, az = solar_position(lat, lng, design_moment(hour, lng))
+        if alt <= 3:
             continue
-        for hour, hour_weight in HEAT_HOURS.items():
-            alt, az = solar_position(lat, lng, design_moment(hour, lng))
-            if alt <= 3:
-                continue
-            # A shadow never falls on the roof that casts it.
-            shadows = shapely.difference(
-                _sweep_many(geoms, _shadow_offsets(height, alt, az)), geoms
-            )
-            total += shapely.area(shapely.intersection(shadows, surface)) * surface_weight * hour_weight
+        # A shadow never falls on the roof that casts it.
+        shadows = shapely.difference(
+            _sweep_many(geoms, _shadow_offsets(height, alt, az)), geoms
+        )
+        for surface, surface_weight in usable:
+            covered = shapely.area(shapely.intersection(shadows, surface))
+            total += covered * surface_weight * hour_weight
     return total
 
 
