@@ -33,6 +33,7 @@ STOREY_HEIGHT_M = 3.2
 DEFAULT_STOREYS = 4.0
 MAX_COOLING_C = 0.45             # cooling attributed to the best-shaded cell
 LEVELS = 5                       # quantisation bands, as a contribution graph
+CELL_GUTTER = 0.07               # share of the cell left empty, so prisms read apart
 
 _cache: OrderedDict[tuple, dict] = OrderedDict()
 _lock = threading.Lock()
@@ -173,10 +174,11 @@ def _load_cells(lat: float, lng: float, dist: int, cell_m: int) -> dict[str, Any
     shade_m2 = facade
     cooling_c = facade_density * MAX_COOLING_C
 
+    inset = cell_m * CELL_GUTTER
     polygons = [
         Polygon.from_bounds(
-            origin_x + c * cell_m, origin_y + r * cell_m,
-            origin_x + (c + 1) * cell_m, origin_y + (r + 1) * cell_m,
+            origin_x + c * cell_m + inset, origin_y + r * cell_m + inset,
+            origin_x + (c + 1) * cell_m - inset, origin_y + (r + 1) * cell_m - inset,
         )
         for c, r in keys
     ]
