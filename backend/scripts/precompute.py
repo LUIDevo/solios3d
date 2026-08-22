@@ -95,9 +95,12 @@ def physics_for_chunk(geoms, height, area, lat, lng):
     return street_shade, shaded
 
 
-def main(src: str, out: str) -> None:
+def main(src: str, out: str, bbox: tuple[float, ...] | None = None) -> None:
     started = time.perf_counter()
-    gdf = pyogrio.read_dataframe(src)
+    # A whole-metro extract will not fit in memory as shapely geometry; pass a bbox to
+    # precompute the study area instead. Anything outside it simply has no columns and
+    # falls back to the slower per-request path.
+    gdf = pyogrio.read_dataframe(src, bbox=bbox) if bbox else pyogrio.read_dataframe(src)
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].reset_index(drop=True)
     print(f"{len(gdf):,} buildings", flush=True)
@@ -152,4 +155,5 @@ def main(src: str, out: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    box = tuple(float(v) for v in sys.argv[3].split(",")) if len(sys.argv) > 3 else None
+    main(sys.argv[1], sys.argv[2], box)
