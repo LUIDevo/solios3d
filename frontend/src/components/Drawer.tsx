@@ -1,8 +1,8 @@
 import { For, Show } from "solid-js";
 import type { BuildingProps } from "../lib/api";
-import { euro, group } from "../lib/format";
+import { group, money } from "../lib/format";
 import { muted, panel, POWER, rule, SHADE } from "../lib/ui";
-import { matrix, matrixStore } from "../store/matrix-store";
+import { currencySymbol, matrix, matrixStore } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
 const COLUMNS = "grid-cols-[minmax(0,1fr)_84px_92px_92px_92px_104px]";
@@ -12,6 +12,7 @@ const COLUMNS = "grid-cols-[minmax(0,1fr)_84px_92px_92px_92px_104px]";
  *  overlays, so the map stays the thing you are looking at. */
 export function Drawer() {
   const dark = useStore(matrixStore, (s) => s.basemap !== "light");
+  const symbol = useStore(matrixStore, currencySymbol);
   const cells = useStore(matrixStore, (s) => s.cells);
   const selected = useStore(matrixStore, (s) => s.selected);
 
@@ -22,7 +23,7 @@ export function Drawer() {
       .sort((a, b) => b.capital_eur - a.capital_eur);
 
   return (
-    <div class={`pointer-events-auto absolute right-4 bottom-4 left-[356px] z-10 flex h-[212px] flex-col overflow-hidden rounded-xl ${panel(dark())}`}>
+    <div class={`pointer-events-auto absolute right-[356px] bottom-4 left-4 z-10 flex h-[216px] flex-col overflow-hidden rounded-xl ${panel(dark())}`}>
       <div class={`flex h-10 flex-none items-center gap-2.5 border-b px-4 ${rule(dark())}`}>
         <span class="text-[12.5px] font-semibold tracking-[0.02em] uppercase">
           Funded roofs
@@ -37,7 +38,7 @@ export function Drawer() {
       <div
         class={`grid ${COLUMNS} h-6 flex-none items-center px-4 text-[10.5px] font-medium tracking-[0.06em] uppercase ${muted(dark())}`}
       >
-        <span>Address</span>
+        <span>Building</span>
         <span class="text-right">Height</span>
         <span class="text-right">Capacity</span>
         <span class="text-right">Yield</span>
@@ -70,7 +71,12 @@ export function Drawer() {
                         b.channel === "power" ? POWER(dark()) : SHADE(dark()),
                     }}
                   />
-                  <span class="truncate text-[12.5px]">{b.id}</span>
+                  <span class="truncate text-[12.5px]">{b.label}</span>
+                  <Show when={b.civic_label}>
+                    <span class={`flex-none text-[10.5px] ${muted(dark())}`}>
+                      {b.civic_label}
+                    </span>
+                  </Show>
                 </span>
                 <span class="text-right font-mono text-[11.5px] tracking-[-0.02em] opacity-70">
                   {b.height_m} m
@@ -85,7 +91,7 @@ export function Drawer() {
                   {b.cooling_c.toFixed(2)} °C
                 </span>
                 <span class="text-right font-mono text-[11.5px] font-medium tracking-[-0.02em] ">
-                  {euro(b.capital_eur)}
+                  {money(b.capital_eur, symbol())}
                 </span>
               </button>
             )}

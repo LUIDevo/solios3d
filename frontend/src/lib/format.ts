@@ -4,6 +4,10 @@ export const group = (n: number): string =>
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
+/** Amounts are shown in the selected city's currency, not a fixed euro. */
+export const money = (n: number, symbol = "$"): string => `${symbol} ${group(n)}`;
+
+/** @deprecated use money() with the city's symbol */
 export const euro = (n: number): string => `€ ${group(n)}`;
 
 export const fixed = (n: number, places = 2): string =>

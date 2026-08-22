@@ -7,7 +7,12 @@ export type LngLat = { lng: number; lat: number };
 export type Channel = "power" | "cooling";
 
 export type BuildingProps = {
+  /** OSM id: the key an allocation is merged on. Unique; `label` is what is shown. */
   id: string;
+  label: string;
+  /** "" for private stock, otherwise government / education / health / civic. */
+  civic_kind: string;
+  civic_label: string;
   channel: Channel;
   level: number;
   selected: boolean;
@@ -29,6 +34,8 @@ export type CellProps = BuildingProps;
 export type Summary = {
   buildings_total: number;
   buildings_eligible: number;
+  buildings_public: number;
+  civic_only?: boolean;
   roofs_selected: number;
   capacity_kwp: number;
   yield_gwh: number;
@@ -100,7 +107,10 @@ export type City = {
   lat: number;
   lng: number;
   specific_yield: number;
+  /** Amounts are in the city's own currency; the field name is legacy. */
   budget_eur: number;
+  currency: string;
+  symbol: string;
 };
 
 /** Cities this install has data for. Empty means `make data` has not been run. */
@@ -138,12 +148,13 @@ export async function fetchAllocate(
   city: string | null,
   budget_eur: number,
   weight: number,
+  civic_only: boolean,
   signal?: AbortSignal,
 ): Promise<AllocateData> {
   const res = await fetch(`${BASE}/allocate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ bbox, budget_eur, weight, city }),
+    body: JSON.stringify({ bbox, budget_eur, weight, city, civic_only }),
     signal,
   });
   return handle<AllocateData>(res, signal);

@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
-import { euro, fixed, group } from "../lib/format";
+import { fixed, group, money } from "../lib/format";
 import { muted, panel, POWER, rule, SHADE } from "../lib/ui";
-import { matrix, matrixStore, type Basemap } from "../store/matrix-store";
+import { currencySymbol, matrix, matrixStore, type Basemap } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
 const MODES: Basemap[] = ["dark", "light", "satellite"];
@@ -18,6 +18,9 @@ export function Rail() {
   const status = useStore(matrixStore, (s) => s.status);
   const cities = useStore(matrixStore, (s) => s.cities);
   const city = useStore(matrixStore, (s) => s.city);
+  const civicOnly = useStore(matrixStore, (s) => s.civicOnly);
+
+  const symbol = useStore(matrixStore, currencySymbol);
 
   const power = () => Math.round(weight() * 100);
 
@@ -43,7 +46,7 @@ export function Rail() {
 
   return (
     <aside
-      class={`pointer-events-auto absolute top-4 left-4 z-20 w-[320px] overflow-hidden rounded-xl ${panel(dark())}`}
+      class={`pointer-events-auto absolute top-4 right-4 z-20 w-[320px] overflow-hidden rounded-xl ${panel(dark())}`}
     >
       <div class={`flex items-center gap-1 border-b p-2 ${rule(dark())}`}>
         <For each={MODES}>
@@ -67,11 +70,19 @@ export function Rail() {
 
       <div class={`border-b px-4 py-3 ${rule(dark())}`}>
         <select
-          value={city() ?? ""}
           onChange={(e) => matrix.setCity(e.currentTarget.value)}
           class="w-full bg-transparent text-[19px] font-bold tracking-[-0.03em] outline-none"
         >
-          <For each={cities()}>{(c) => <option value={c.id}>{c.label}</option>}</For>
+          {/* `selected` on the option, not `value` on the select: Solid assigns the
+              select's value before <For> has rendered any options, so a city chosen
+              on the welcome screen left this reading "New York" over a Toronto map. */}
+          <For each={cities()}>
+            {(c) => (
+              <option value={c.id} selected={c.id === city()}>
+                {c.label}
+              </option>
+            )}
+          </For>
         </select>
         <div class={`mt-0.5 font-mono text-[10.5px] tracking-[-0.02em] ${muted(dark())}`}>
           {summary() ? `${group(summary()!.buildings_total)} buildings in view` : "loading…"}
@@ -79,9 +90,50 @@ export function Rail() {
       </div>
 
       <div class={`border-b px-4 py-3 ${rule(dark())}`}>
-        <Label aside="EUR">Capital budget</Label>
+        {/* buildings_eligible already has the public-estate rule applied, so it is
+            the candidate count under either setting. */}
+        <Label aside={summary() ? `${group(summary()!.buildings_eligible)} candidates` : ""}>
+          Eligible stock
+        </Label>
+        <div class="mt-2 flex gap-1">
+          <For each={[true, false] as const}>
+            {(only) => (
+              <button
+                type="button"
+                onClick={() => matrix.setCivicOnly(only)}
+                class="h-7 flex-1 rounded-md text-[11.5px] transition"
+                classList={{
+                  "bg-arc-line font-semibold text-arc-text": civicOnly() === only && dark(),
+                  "bg-lite-line font-semibold text-lite-text": civicOnly() === only && !dark(),
+                  "font-medium text-arc-muted hover:text-arc-text": civicOnly() !== only && dark(),
+                  "font-medium text-lite-muted hover:text-lite-text": civicOnly() !== only && !dark(),
+                }}
+              >
+                {only ? "Public estate" : "All roofs"}
+              </button>
+            )}
+          </For>
+        </div>
+        <div class={`mt-1.5 text-[10.5px] leading-[1.45] ${muted(dark())}`}>
+          <Show
+            when={civicOnly()}
+            fallback="Every roof in view is a candidate, whoever owns it."
+          >
+            <Show
+              when={!summary() || summary()!.buildings_public > 0}
+              fallback="No public buildings in this view — pan or switch to all roofs."
+            >
+              Town halls, schools, hospitals, libraries and depots: the roofs a city
+              can actually decide to cover.
+            </Show>
+          </Show>
+        </div>
+      </div>
+
+      <div class={`border-b px-4 py-3 ${rule(dark())}`}>
+        <Label aside={cities().find((c) => c.id === city())?.currency ?? ""}>Capital budget</Label>
         <div class="mt-1 flex items-baseline gap-2">
-          <span class={`text-[15px] ${muted(dark())}`}>€</span>
+          <span class={`text-[15px] ${muted(dark())}`}>{symbol()}</span>
           <input
             value={group(budget())}
             inputmode="numeric"
@@ -187,7 +239,7 @@ export function Rail() {
             <div class={`mt-3 border-t pt-2 ${rule(dark())}`}>
               <div class="flex items-baseline justify-between">
                 <span class="font-mono text-[12px] tracking-[-0.02em]">
-                  {euro(s().capital_eur)}
+                  {money(s().capital_eur, symbol())}
                 </span>
                 <span class={`font-mono text-[10.5px] ${muted(dark())}`}>
                   {fixed(s().budget_used, 1)} % of budget

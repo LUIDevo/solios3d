@@ -256,7 +256,7 @@ export function MatrixMap() {
       attributionControl: { compact: true },
     });
 
-    instance.addControl(new NavigationControl({ visualizePitch: true }), "bottom-right");
+    instance.addControl(new NavigationControl({ visualizePitch: true }), "bottom-left");
 
     // Mount the custom layers on the initial load and again after any runtime
     // setStyle() rebuilds the style. Idempotent, so double-firing is harmless.
@@ -295,12 +295,18 @@ export function MatrixMap() {
   createEffect(() => {
     const instance = map();
     if (!instance) return;
-    (instance.getSource("cells") as GeoJSONSource | undefined)?.setData(cells() ?? EMPTY);
+    // Read the signals BEFORE touching the sources. Written as
+    //   getSource("cells")?.setData(cells() ?? EMPTY)
+    // the optional chain short-circuits whenever the source is not mounted yet, so
+    // cells() never gets evaluated, the effect never tracks it, and it then never
+    // re-runs when the data changes — which is why switching city left the map empty
+    // while the store held the new city's buildings.
+    const cellData = cells() ?? EMPTY;
     // The shade is cached with the region; zooming out just stops drawing it. Zooming
     // back in re-draws it from that cache with no fetch or recompute.
-    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(
-      showShadows() ? (shade() ?? EMPTY) : EMPTY,
-    );
+    const shadeData = showShadows() ? (shade() ?? EMPTY) : EMPTY;
+    (instance.getSource("cells") as GeoJSONSource | undefined)?.setData(cellData);
+    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(shadeData);
   });
 
   createEffect(() => {
@@ -353,7 +359,7 @@ export function MatrixMap() {
 
       <Show when={tooLarge() || error() || status() === "loading"}>
         <div
-          class="pointer-events-none absolute top-4 left-[356px] z-10 rounded-lg border px-3 py-2 shadow-float"
+          class="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-lg border px-3 py-2 shadow-float"
           classList={{
             "border-dark-edge bg-dark-surface shadow-float-dark": dark(),
             "border-edge bg-surface": !dark(),

@@ -11,6 +11,7 @@ data:
 	mkdir -p backend/data
 	curl -L -o backend/data/city-latest.osm.pbf https://download.geofabrik.de/$(CITY)-latest.osm.pbf
 	cd backend && .venv/bin/python scripts/build_buildings.py data/city-latest.osm.pbf data/buildings.fgb
+	cd backend && .venv/bin/python scripts/build_civic.py data/city-latest.osm.pbf data/hamburg-civic.csv
 	cd backend && .venv/bin/python scripts/precompute.py data/buildings.fgb data/buildings-solar.fgb
 
 api:

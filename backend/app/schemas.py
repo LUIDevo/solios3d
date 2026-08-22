@@ -52,6 +52,9 @@ class MatrixRequest(BaseModel):
     bbox: Annotated[list[float], Field(min_length=4, max_length=4)] | None = None
     budget_eur: Annotated[float, Field(ge=0, le=1e10)] = 12_400_000.0
     weight: Annotated[float, Field(ge=0, le=1)] = 0.6
+    # The allocator is held to public estate by default: a city can only fund
+    # roofs it controls. Off, every roof in view is a candidate.
+    civic_only: bool = True
 
 
 class MatrixResponse(BaseModel):
@@ -78,6 +81,9 @@ class AllocateRequest(BaseModel):
     bbox: Annotated[list[float], Field(min_length=4, max_length=4)]
     budget_eur: Annotated[float, Field(ge=0, le=1e10)] = 12_400_000.0
     weight: Annotated[float, Field(ge=0, le=1)] = 0.6
+    # The allocator is held to public estate by default: a city can only fund
+    # roofs it controls. Off, every roof in view is a candidate.
+    civic_only: bool = True
 
 
 class AllocateResponse(BaseModel):

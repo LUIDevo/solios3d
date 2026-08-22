@@ -23,6 +23,8 @@ export type MatrixState = {
   tooLarge: boolean;
   budget: number;
   weight: number;
+  /** Hold the allocator to public estate — the only roofs a city can actually fund. */
+  civicOnly: boolean;
   /** Whether the translucent street-shade layer is rendered (zoom-gated). */
   showShadows: boolean;
   basemap: Basemap;
@@ -47,6 +49,7 @@ export type MatrixState = {
 
   setWeight: (weight: number) => void;
   setBudget: (budget: number) => void;
+  setCivicOnly: (civicOnly: boolean) => void;
   setBbox: (bbox: Bbox) => void;
   setTooLarge: (tooLarge: boolean) => void;
   setCenter: (center: LngLat) => void;
@@ -136,6 +139,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     tooLarge: false,
     budget: 12_400_000,
     weight: 0.6,
+    civicOnly: true,
     showShadows: true,
     basemap: "dark",
     city: null,
@@ -160,6 +164,10 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     setBudget: (budget) => {
       set({ budget });
       scheduleRun(400);
+    },
+    setCivicOnly: (civicOnly) => {
+      set({ civicOnly });
+      scheduleRun(0);
     },
     setBbox: (bbox) => {
       set({ bbox, tooLarge: false });
@@ -195,7 +203,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
           summary: res.summary,
         };
         const { allocation, summary } = await fetchAllocate(
-          region.bbox, id, city.budget_eur, get().weight,
+          region.bbox, id, city.budget_eur, get().weight, get().civicOnly,
         );
         // Picking a second city before the first has answered used to let the older
         // response land last, writing its centre and its buildings over the city the
@@ -241,7 +249,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
-      const { bbox, budget, weight } = get();
+      const { bbox, budget, weight, civicOnly } = get();
       if (!bbox) return;
       inflight?.abort();
       inflight = new AbortController();
@@ -275,7 +283,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
 
         // --- allocation: budget/weight only, never re-downloads geometry ---
         const requested = get().city;
-        const { allocation, summary } = await fetchAllocate(current.bbox, requested, budget, weight, signal);
+        const { allocation, summary } = await fetchAllocate(current.bbox, requested, budget, weight, civicOnly, signal);
         if (get().city !== requested) return;
         set({
           cells: applyAllocation(current.geojson, allocation),
@@ -293,6 +301,10 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     },
   };
 });
+
+/** The selected city's currency symbol, for anything that prints money. */
+export const currencySymbol = (state: MatrixState): string =>
+  state.cities.find((c) => c.id === state.city)?.symbol ?? "$";
 
 export const matrix = matrixStore.getState();
 

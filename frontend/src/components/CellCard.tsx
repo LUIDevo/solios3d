@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
-import { euro, group } from "../lib/format";
+import { group, money } from "../lib/format";
 import { muted, panel, rule } from "../lib/ui";
-import { matrix, matrixStore } from "../store/matrix-store";
+import { currencySymbol, matrix, matrixStore } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
 function Row(props: { label: string; value: string; dot?: string }) {
@@ -20,16 +20,18 @@ function Row(props: { label: string; value: string; dot?: string }) {
 
 export function CellCard() {
   const dark = useStore(matrixStore, (s) => s.basemap !== "light");
+  const symbol = useStore(matrixStore, currencySymbol);
   const cell = useStore(matrixStore, (s) => s.selected);
+  const civicOnly = useStore(matrixStore, (s) => s.civicOnly);
 
   return (
     <Show when={cell()}>
       {(c) => (
-        <div class={`absolute top-4 right-4 z-20 w-[248px] overflow-hidden rounded-xl ${panel(dark())}`}>
+        <div class={`absolute top-4 left-4 z-20 w-[248px] overflow-hidden rounded-xl ${panel(dark())}`}>
           <div class={`border-b px-[14px] pt-3 pb-[11px] ${rule(dark())}`}>
             <div class="flex items-center justify-between gap-2">
               <span class="text-[13.5px] font-semibold tracking-[-0.02em]">
-                {c().id}
+                {c().label}
               </span>
               <button
                 type="button"
@@ -44,6 +46,20 @@ export function CellCard() {
               {c().storeys} storeys · {group(c().roof_area_m2)} m² ·{" "}
               {c().selected ? "in the plan" : "not funded"}
             </div>
+            <div class="mt-[7px] flex items-center gap-1.5">
+              <span
+                class="rounded px-1.5 py-[2px] text-[10.5px] font-medium"
+                classList={{
+                  "bg-arc-line text-arc-text": dark(),
+                  "bg-lite-line text-lite-text": !dark(),
+                }}
+              >
+                {c().civic_label || "Private"}
+              </span>
+              <Show when={!c().civic_kind && civicOnly()}>
+                <span class={`text-[10.5px] ${muted(dark())}`}>not a city roof</span>
+              </Show>
+            </div>
           </div>
           <div class="px-[14px] pt-1.5 pb-[11px]">
             <Row label="Height" value={`${c().height_m} m`} />
@@ -54,7 +70,7 @@ export function CellCard() {
             <div class={`mt-[5px] flex h-7 items-center justify-between border-t pt-1.5 ${rule(dark())}`}>
               <span class="text-[12.5px] opacity-70">Capital</span>
               <span class="font-mono text-[12.5px] font-medium tracking-[-0.02em] ">
-                {euro(c().capital_eur)}
+                {money(c().capital_eur, symbol())}
               </span>
             </div>
           </div>

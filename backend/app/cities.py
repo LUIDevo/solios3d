@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 # specific_yield is unshaded annual kWh per kWp: a property of latitude and climate.
+# The money fields are still named *_eur for wire compatibility; the amounts are in
+# each city's own currency, which `symbol` names.
 CITY_SPECS: list[dict[str, Any]] = [
     {
         "id": "nyc",
@@ -24,7 +26,10 @@ CITY_SPECS: list[dict[str, Any]] = [
         ],
         # Full metro, no precomputed physics. Used wherever `extract` runs out.
         "raw": "data/nyc-buildings.fgb",
+        "civic": "data/nyc-civic.csv",
         "specific_yield": 1300.0,
+        "currency": "USD",
+        "symbol": "$",
         "budget_eur": 40_000_000.0,
     },
     {
@@ -34,7 +39,10 @@ CITY_SPECS: list[dict[str, Any]] = [
         "lng": -79.3832,
         "extracts": ["data/toronto-solar-walk.fgb", "data/toronto-solar.fgb"],
         "raw": "data/toronto-buildings.fgb",
+        "civic": "data/toronto-civic.csv",
         "specific_yield": 1150.0,
+        "currency": "CAD",
+        "symbol": "C$",
         "budget_eur": 25_000_000.0,
     },
     {
@@ -44,7 +52,10 @@ CITY_SPECS: list[dict[str, Any]] = [
         "lng": 9.9337,
         "extracts": ["data/hamburg-solar-walk.fgb", "data/buildings-solar.fgb"],
         "raw": "data/buildings.fgb",
+        "civic": "data/hamburg-civic.csv",
         "specific_yield": 950.0,
+        "currency": "EUR",
+        "symbol": "€",
         "budget_eur": 12_400_000.0,
     },
 ]

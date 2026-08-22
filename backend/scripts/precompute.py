@@ -24,6 +24,7 @@ from shapely import STRtree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services.matrix import (  # noqa: E402
     DEFAULT_STOREYS,
+    MAX_HEIGHT_M,
     MIN_HEIGHT_M,
     ROOF_STOREY_HEIGHT_M,
     SHADOW_BAND_M,
@@ -161,10 +162,11 @@ def main(src: str, out: str, bbox: tuple[float, ...] | None = None,
     geoms = np.array([g for g in cleaned if g is not None])
     storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in gdf["levels"]])
     roof_storeys = np.array([_first_number(v, 0.0) for v in gdf["roof_levels"]])
-    explicit = np.array([_first_number(v, 0.0) for v in gdf["height"]])
+    explicit = np.array([_first_number(v, 0.0, MAX_HEIGHT_M) for v in gdf["height"]])
     height = np.maximum(
         np.where(explicit > 0, explicit, storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
-        MIN_HEIGHT_M,
+        MAX_HEIGHT_M,
+    MIN_HEIGHT_M,
     )
     area = shapely.area(geoms)
     cx = shapely.get_x(shapely.centroid(geoms))

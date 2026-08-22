@@ -3,7 +3,8 @@
 Picks which rooftops a city should cover with solar on a fixed budget, balancing
 annual generation against street-level shade. Every mapped building in view is
 extruded to its real OSM height, scored on both objectives, and a greedy allocator
-fills the budget. Funded roofs light up in their channel colour; everything else stays
+fills the budget from the public estate — the roofs a city can actually decide to
+cover. Funded roofs light up in their channel colour; everything else stays
 dark. The study area follows the map, so panning recomputes for the new ground.
 
 ```
@@ -40,7 +41,7 @@ wheels yet); the Makefile pins `python3.12`.
 | `GET /api/health` | — | `{"status":"ok"}` |
 | `POST /api/matrix` | `bbox` (or `center`+`dist`), `budget_eur`, `weight` | every building scored, plus the funded selection |
 | `POST /api/region` | `bbox` | building geometry + precomputed shade for a view (independent of budget/weight) |
-| `POST /api/allocate` | `bbox`, `budget_eur`, `weight` | per-building selection keyed by id, plus the headline summary |
+| `POST /api/allocate` | `bbox`, `budget_eur`, `weight`, `civic_only` | per-building selection keyed by OSM id, plus the headline summary |
 | `POST /api/network` | `center`, `dist`, `network_type` | street edges as GeoJSON |
 | `POST /api/route` | `origin`, `dest`, `network_type` | shortest path + length/duration |
 | `POST /api/isochrone` | `center`, `minutes[]`, `network_type` | travel-time hulls |
@@ -53,6 +54,12 @@ The last three endpoints are left over from the original scaffold and have no UI
 `scripts/build_buildings.py` reads the `.osm.pbf` through GDAL's OSM driver and writes
 a spatially indexed FlatGeobuf: 355,534 buildings for Hamburg, in 11 s. A bounding-box
 read off that file takes **26 ms**.
+
+`scripts/build_civic.py` reads the same file for the public estate and writes an
+id -> kind table (3.6k buildings for Toronto, 5.7k for New York, 4.4k for Hamburg —
+under 1.3% of the stock in every city), in about 13 s. It stays outside the building
+file on purpose: the classification is revised far more often than the geometry, and
+redoing it costs seconds rather than a full shadow precompute.
 
 `scripts/precompute.py` then runs the whole shadow model over every building, in 1.5 km
 chunks with a 250 m halo so neighbours can still cast across chunk edges, and writes
@@ -148,6 +155,35 @@ zooming back in shows them instantly with no recalculation.
 
 A cold view costs about 1.7 s; changing the budget or weight re-runs only the
 allocation against the cached region, in tens of milliseconds.
+
+## Who owns the roof
+
+The allocator only funds public estate. A city cannot put panels on a bank's roof by
+deciding to, so a plan that spends its budget there is not a plan — it is a survey.
+`app/services/civic.py` holds the classification and it tests who runs the building
+rather than what it looks like: a school is public estate, an office block with a
+government tenant is not.
+
+| heading | what lands in it |
+| --- | --- |
+| government | town halls, courthouses, police and fire stations, depots, `office=government`, anything carrying `government=*` |
+| education | schools, colleges, universities, kindergartens |
+| health | hospitals |
+| civic | libraries, community centres, social facilities, arts centres, `building=public` |
+
+`operator:type=government` / `public` catches the rest: an unremarkable `building=yes`
+the council happens to run. Transit stations are deliberately left out — publicly owned,
+but not a building a planning department allocates against.
+
+The constraint bites. Across the opening view of each city it leaves 390–420 candidates
+out of 17,000–21,000 buildings, which the default budgets cover 17–34% of, so the
+objective slider still has a real decision to make. It also changes the answer rather
+than just shrinking it: public roofs are large and flat, so holding Toronto to them
+raises annual yield (19.6 GWh against 18.2) and halves the street shade bought. Switch
+the rail's **Eligible stock** control to *All roofs* to see the unconstrained plan.
+
+Public buildings are usually named in OSM, so the plan reads as a list of places —
+Toronto City Hall, Robarts Library, Osgoode Hall — rather than a list of addresses.
 
 ## The model
 

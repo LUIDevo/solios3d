@@ -61,6 +61,7 @@ def matrix(req: schemas.MatrixRequest) -> schemas.MatrixResponse:
             budget_eur=req.budget_eur,
             weight=req.weight,
             bbox=tuple(req.bbox) if req.bbox else None,
+            civic_only=req.civic_only,
         )
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -90,7 +91,9 @@ def allocate(req: schemas.AllocateRequest) -> schemas.AllocateResponse:
     holds, so moving a slider does not re-download buildings.
     """
     try:
-        result = matrix_service.allocate_view(tuple(req.bbox), req.budget_eur, req.weight, req.city)
+        result = matrix_service.allocate_view(
+            tuple(req.bbox), req.budget_eur, req.weight, req.city, req.civic_only
+        )
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return schemas.AllocateResponse(**result)

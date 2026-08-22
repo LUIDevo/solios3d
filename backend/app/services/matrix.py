@@ -32,6 +32,7 @@ from shapely.geometry import box
 
 from app.cities import get as get_city
 from app.config import get_settings
+from app.services import civic
 from app.services.graph import GraphError
 
 _settings = get_settings()
@@ -48,6 +49,7 @@ STOREY_HEIGHT_M = 3.2
 ROOF_STOREY_HEIGHT_M = 2.4
 DEFAULT_STOREYS = 4.0
 MIN_HEIGHT_M = 3.0
+MAX_HEIGHT_M = 900.0             # taller than any building; only rejects junk tags
 
 # --- solar / financial constants (documented placeholders) -------------------
 USABLE_ROOF_FRACTION = 0.65      # setbacks, plant, access
@@ -80,10 +82,17 @@ _lock = threading.Lock()
 _active_key: tuple | None = None
 
 
-def _first_number(value: Any, fallback: float) -> float:
+def _first_number(value: Any, fallback: float, limit: float = 200.0) -> float:
+    """First number out of an OSM tag, rejecting nonsense above `limit`.
+
+    The limit has to differ by tag. 200 is a sane ceiling for a storey count, but it
+    is far below a supertall in metres: with one cap for both, the CN Tower's
+    `height=553` was rejected and it fell back to the four-storey default, so a 553 m
+    landmark modelled as a 12.8 m shed. Pass the metre ceiling for height tags.
+    """
     try:
         n = float(str(value).split(";")[0].replace(",", ".").strip(" m"))
-        return n if 0 <= n < 200 else fallback
+        return n if 0 <= n < limit else fallback
     except (TypeError, ValueError):
         return fallback
 
@@ -329,6 +338,7 @@ def region_payload(bbox: tuple[float, float, float, float], city_id: str | None 
     summary = {
         "buildings_total": int(len(b["eligible"])),
         "buildings_eligible": int(b["eligible"].sum()),
+        "buildings_public": int((b["civic"] & b["eligible"]).sum()),
         "buildings_drawn": int(len(b["keep"])),
         "draw_all": bool(len(b["keep"]) == len(b["eligible"])),
         "mean_roof_shading_pct": (
@@ -349,7 +359,7 @@ def region_payload(bbox: tuple[float, float, float, float], city_id: str | None 
 
 def allocate_view(
     bbox: tuple[float, float, float, float], budget_eur: float, weight: float,
-    city_id: str | None = None,
+    city_id: str | None = None, civic_only: bool = True,
 ) -> dict[str, Any]:
     """Re-run only the greedy allocation against a cached region.
 
@@ -358,7 +368,7 @@ def allocate_view(
     into the geometry it already holds.
     """
     region = get_region(bbox, city_id)
-    result = _allocate(region, budget_eur, weight)
+    result = _allocate(region, budget_eur, weight, civic_only)
     allocation = {
         f["properties"]["id"]: {
             "selected": f["properties"]["selected"],
@@ -378,6 +388,8 @@ def build_matrix(
     budget_eur: float = 12_400_000.0,
     weight: float = 0.6,
     bbox: tuple[float, float, float, float] | None = None,
+    city_id: str | None = None,
+    civic_only: bool = True,
 ) -> dict[str, Any]:
     """Single-call convenience serving a fully allocated view (geometry + shade + selection).
 
@@ -390,7 +402,7 @@ def build_matrix(
     if bbox is None:
         bbox = _pad_bbox((lng, lat, lng, lat), dist)
     region = get_region(bbox, city_id)
-    result = _allocate(region, budget_eur, weight)
+    result = _allocate(region, budget_eur, weight, civic_only)
     result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
     return result
 
@@ -449,19 +461,28 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
     def _largest(g):
         return max(g.geoms, key=lambda part: part.area) if g.geom_type == "MultiPolygon" else g
 
-    def _heights_and_labels(frame):
+    # id -> (kind, name) for the public stock. Joined here rather than stored in the
+    # building file: the classification is revised far more often than the geometry.
+    public = civic.for_city(city)
+    ids = [str(v) for v in gdf["id"]] if "id" in gdf.columns else [""] * len(gdf)
+    civic_kind = np.array([public.get(i, ("", ""))[0] for i in ids])
+
+    def _heights_and_labels(frame, rows):
         """Tag parsing is a Python loop, so only run it over what gets drawn."""
         storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in frame["levels"]])
         roof_storeys = np.array([_first_number(v, 0.0) for v in frame["roof_levels"]])
-        explicit = np.array([_first_number(v, 0.0) for v in frame["height"]])
+        explicit = np.array([_first_number(v, 0.0, MAX_HEIGHT_M) for v in frame["height"]])
         height = np.maximum(
             np.where(explicit > 0, explicit,
                      storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
             MIN_HEIGHT_M,
         )
+        # A public building's own name beats its address: "Toronto City Hall" is what
+        # someone reading the plan is looking for, "Queen Street West" is not.
         labels = [
-            (f"{street} {number}".strip() or f"Building {i + 1}")
-            for i, (street, number) in enumerate(zip(frame["street"], frame["housenumber"]))
+            (public.get(ids[i], ("", ""))[1] or f"{street} {number}".strip()
+             or f"Building {i + 1}")
+            for i, street, number in zip(rows, frame["street"], frame["housenumber"])
         ]
         return storeys, height, labels
 
@@ -485,7 +506,7 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
             street_shade_m2,
         )
         sub = gdf.iloc[keep]
-        storeys, height, labels = _heights_and_labels(sub)
+        storeys, height, labels = _heights_and_labels(sub, keep)
         drawn = ox.projection.project_gdf(sub)
         drawn_geoms = np.array(
             [_largest(g).simplify(0.4, preserve_topology=True) for g in drawn.geometry]
@@ -496,6 +517,8 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
             shaded_fraction=shaded_fraction,
             area=area,
             keep=keep,
+            ids=ids,
+            civic_kind=civic_kind,
             specific_yield=(city or {}).get("specific_yield", SPECIFIC_YIELD_KWH_KWP),
         )
 
@@ -509,12 +532,15 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
     if not usable.all():
         gdf = gdf[usable]
         projected = projected[usable]
+        ids = [i for i, ok in zip(ids, usable) if ok]
+        civic_kind = civic_kind[usable]
     geoms = np.array([g for g in cleaned if g is not None])
     if geoms.size == 0:
         raise GraphError("no usable building geometry in this area")
 
-    storeys, height, labels = _heights_and_labels(gdf)
-    return _physics(geoms, height, projected.crs, lat, lng, labels=labels, storeys=storeys)
+    storeys, height, labels = _heights_and_labels(gdf, range(len(gdf)))
+    return _physics(geoms, height, projected.crs, lat, lng, labels=labels, storeys=storeys,
+                    ids=ids, civic_kind=civic_kind)
 
 
 def _load_buildings(
@@ -554,7 +580,7 @@ def _load_buildings(
                         for v in projected.get("building:levels", [None] * len(projected))])
     roof_storeys = np.array([_first_number(v, 0.0)
                              for v in projected.get("roof:levels", [None] * len(projected))])
-    explicit = np.array([_first_number(v, 0.0)
+    explicit = np.array([_first_number(v, 0.0, MAX_HEIGHT_M)
                          for v in projected.get("height", [None] * len(projected))])
 
     height = np.where(
@@ -568,10 +594,25 @@ def _load_buildings(
              for n in projected.get("addr:street", [""] * len(projected))]
     numbers = [str(n) if isinstance(n, str) else ""
                for n in projected.get("addr:housenumber", [""] * len(projected))]
-    labels = [(f"{street} {number}".strip() or f"Building {i + 1}")
+    # This path has the raw tags in hand, so classify from them directly rather than
+    # going through the per-city table (which is keyed on the extract's ids).
+    def _col(name: str) -> list[str]:
+        return [v if isinstance(v, str) else ""
+                for v in projected.get(name, [""] * len(projected))]
+
+    civic_kind = np.array([
+        civic.classify(b, a, o, {})
+        for b, a, o in zip(_col("building"), _col("amenity"), _col("office"))
+    ])
+    civic_names = _col("name")
+    ids = [str(i[-1]) if isinstance(i, tuple) else str(i) for i in projected.index]
+
+    labels = [(civic_names[i] if civic_kind[i] and civic_names[i]
+               else f"{street} {number}".strip() or f"Building {i + 1}")
               for i, (street, number) in enumerate(zip(names, numbers))]
 
-    return _physics(geoms, height, crs, lat, lng, labels=labels, storeys=storeys)
+    return _physics(geoms, height, crs, lat, lng, labels=labels, storeys=storeys,
+                    ids=ids, civic_kind=civic_kind)
 
 
 def _physics(
@@ -582,6 +623,8 @@ def _physics(
     lng: float,
     labels: list[str] | None,
     storeys: np.ndarray,
+    ids: list[str] | None = None,
+    civic_kind: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """Shadows, yields and costs for a set of projected footprints with real heights."""
     area = shapely.area(geoms)
@@ -660,6 +703,8 @@ def _physics(
         street_shade_m2=street_shade_m2,
         shaded_fraction=shaded_fraction,
         street_shade=street_shade,
+        ids=ids,
+        civic_kind=civic_kind,
     )
 
 
@@ -676,6 +721,8 @@ def _assemble(
     street_shade: np.ndarray | None = None,
     area: np.ndarray | None = None,
     keep: np.ndarray | None = None,
+    ids: list[str] | None = None,
+    civic_kind: np.ndarray | None = None,
     specific_yield: float = SPECIFIC_YIELD_KWH_KWP,
 ) -> dict[str, Any]:
     """Economics and display geometry, given the shadow numbers from either source.
@@ -698,6 +745,11 @@ def _assemble(
         )
         drawn_geoms = geoms[keep]
         drawn_height = height[keep]
+        # Everything the features read positionally has to follow the mask down with
+        # the geometry, or a wide view labels each drawn roof with another's address.
+        height, storeys = height[keep], storeys[keep]
+        if labels is not None:
+            labels = [labels[i] for i in keep]
     else:
         # geoms, height, storeys and labels already cover only the drawn buildings
         drawn_geoms = geoms
@@ -727,6 +779,14 @@ def _assemble(
 
     eligible = area >= MIN_ROOF_AREA_M2
     cooling_c = _heat_relief(street_shade_m2)
+
+    if civic_kind is None:
+        civic_kind = np.full(len(area), "", dtype=object)
+    if ids is None:
+        ids = [str(i) for i in range(len(area))]
+    # `ids` and `labels` are indexed by drawn building; every other array here is
+    # indexed by building, because scoring still covers all of them.
+    ids = [ids[i] for i in keep]
 
     import geopandas as gpd
 
@@ -760,6 +820,9 @@ def _assemble(
         # indexed by building, because scoring still covers all of them.
         "keep": keep,
         "labels": labels,
+        "ids": ids,
+        "civic_kind": civic_kind,
+        "civic": civic_kind != "",
         "height": height,
         "area": area,
         "perimeter": perimeter,
@@ -790,8 +853,15 @@ def _build_features(
     features = []
     for k, i in enumerate(b["keep"]):
         ring = b["rings"][k]
+        kind = str(b["civic_kind"][i])
         props = {
-            "id": b["labels"][k],
+            # The OSM id is the merge key the frontend joins an allocation on, so it
+            # has to be unique; the label is only ever displayed. They used to be the
+            # same field, which quietly merged every roof sharing a street name.
+            "id": b["ids"][k],
+            "label": b["labels"][k],
+            "civic_kind": kind,
+            "civic_label": civic.LABELS.get(kind, ""),
             "height_m": round(float(b["height"][k]), 1),
             "storeys": int(b["storeys"][k]),
             "roof_area_m2": round(float(b["area"][i])),
@@ -832,8 +902,12 @@ def _shade_fc(b: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _allocate(b: dict[str, Any], budget_eur: float, weight: float) -> dict[str, Any]:
-    eligible = b["eligible"]
+def _allocate(
+    b: dict[str, Any], budget_eur: float, weight: float, civic_only: bool = True
+) -> dict[str, Any]:
+    # A city can only fund roofs it controls, so by default only public estate is a
+    # candidate. Everything else is still scored and drawn — it just cannot be bought.
+    eligible = b["eligible"] & b["civic"] if civic_only else b["eligible"]
     yield_share = _share(np.where(eligible, b["yield_mwh"], 0.0))
     shade_share = _share(np.where(eligible, b["street_shade_m2"], 0.0))
     capital = b["capital_eur"]
@@ -871,6 +945,10 @@ def _allocate(b: dict[str, Any], budget_eur: float, weight: float) -> dict[str, 
     summary = {
         "buildings_total": int(len(selected)),
         "buildings_eligible": int(eligible.sum()),
+        # Public and large enough to be worth mobilising, so it matches what the
+        # region payload reports for the same view.
+        "buildings_public": int((b["civic"] & b["eligible"]).sum()),
+        "civic_only": bool(civic_only),
         "roofs_selected": int(picked.sum()),
         "capacity_kwp": round(float(b["capacity_kwp"][picked].sum()), 1),
         "yield_gwh": round(float(b["yield_mwh"][picked].sum()) / 1000.0, 2),
