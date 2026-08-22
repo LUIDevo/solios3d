@@ -15,7 +15,7 @@ from typing import Any
 import networkx as nx
 import numpy as np
 import osmnx as ox
-from scipy.spatial import ConvexHull, QhullError
+from scipy.spatial import ConvexHull, QhullError, cKDTree
 
 from app.config import get_settings
 
@@ -32,6 +32,47 @@ _lock = threading.Lock()
 
 class GraphError(RuntimeError):
     """Raised when a network can't be built or a query can't be answered."""
+
+
+EARTH_RADIUS_M = 6_371_009.0
+
+
+def _node_index(G: nx.MultiDiGraph) -> tuple[cKDTree, np.ndarray, float]:
+    """KD-tree over the graph's nodes, built once and cached on the graph.
+
+    OSMnx's own `nearest_nodes` pulls in scikit-learn for vectorized queries; an
+    equirectangular projection around the graph's mean latitude plus a scipy tree
+    gives metre-accurate nearest neighbours over a city-sized area for free.
+    """
+    cached = G.graph.get("_node_index")
+    if cached is not None:
+        return cached
+
+    ids = np.fromiter(G.nodes, dtype=np.int64, count=len(G))
+    lng = np.fromiter((G.nodes[n]["x"] for n in ids), dtype=float, count=len(ids))
+    lat = np.fromiter((G.nodes[n]["y"] for n in ids), dtype=float, count=len(ids))
+    lat0 = float(lat.mean())
+    pts = _project(lng, lat, lat0)
+
+    index = (cKDTree(pts), ids, lat0)
+    G.graph["_node_index"] = index
+    return index
+
+
+def _project(lng: np.ndarray, lat: np.ndarray, lat0: float) -> np.ndarray:
+    """Equirectangular lat/lng -> metres, valid near `lat0`."""
+    x = np.radians(lng) * math.cos(math.radians(lat0)) * EARTH_RADIUS_M
+    y = np.radians(lat) * EARTH_RADIUS_M
+    return np.column_stack([x, y])
+
+
+def nearest_nodes(G: nx.MultiDiGraph, points: list[tuple[float, float]]) -> list[int]:
+    """Nearest graph node for each (lat, lng) point."""
+    tree, ids, lat0 = _node_index(G)
+    arr = np.asarray(points, dtype=float)
+    query = _project(arr[:, 1], arr[:, 0], lat0)
+    _, idx = tree.query(query)
+    return [int(ids[i]) for i in np.atleast_1d(idx)]
 
 
 def _key(lat: float, lng: float, dist: int, network_type: str) -> tuple:
@@ -101,8 +142,7 @@ def shortest_route(
     span = ox.distance.great_circle(origin[0], origin[1], dest[0], dest[1])
     G = get_graph(mid_lat, mid_lng, max(dist, int(span / 2) + 500), network_type)
 
-    nodes = ox.distance.nearest_nodes(G, X=[origin[1], dest[1]], Y=[origin[0], dest[0]])
-    orig_node, dest_node = int(nodes[0]), int(nodes[1])
+    orig_node, dest_node = nearest_nodes(G, [origin, dest])
     if orig_node == dest_node:
         raise GraphError("origin and destination snap to the same intersection")
 
@@ -140,7 +180,7 @@ def isochrones(
 ) -> dict[str, Any]:
     """Convex-hull travel-time bands around a point (numpy + scipy, no extra deps)."""
     G = get_graph(center[0], center[1], dist, network_type)
-    node = int(ox.distance.nearest_nodes(G, X=center[1], Y=center[0]))
+    node = nearest_nodes(G, [center])[0]
 
     features = []
     for m in sorted(minutes, reverse=True):  # draw largest first so smaller bands sit on top
