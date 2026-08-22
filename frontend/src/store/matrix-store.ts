@@ -111,7 +111,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
   };
 
   return {
-    center: { lat: 53.5503, lng: 9.9337 },
+    center: { lat: 40.7295, lng: -73.9965 },
     bbox: null,
     tooLarge: false,
     budget: 12_400_000,

@@ -107,10 +107,23 @@ def main(src: str, out: str, bbox: tuple[float, ...] | None = None) -> None:
 
     projected = gdf.to_crs(gdf.estimate_utm_crs())
 
-    def largest(g):
-        return max(g.geoms, key=lambda p: p.area) if g.geom_type == "MultiPolygon" else g
+    def clean(g):
+        """Largest valid polygon part. NYC's extract has self-intersecting footprints
+        that make union_all raise a side-location conflict partway through a run."""
+        if not g.is_valid:
+            g = shapely.make_valid(g)
+        parts = [q for q in shapely.get_parts(g) if q.geom_type == "Polygon" and not q.is_empty]
+        if not parts:
+            return None
+        return max(parts, key=lambda q: q.area).simplify(0.4, preserve_topology=True)
 
-    geoms = np.array([largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
+    cleaned = [clean(g) for g in projected.geometry]
+    ok = np.array([g is not None for g in cleaned])
+    if not ok.all():
+        print(f"  dropped {(~ok).sum():,} unrepairable footprints", flush=True)
+        gdf = gdf[ok].reset_index(drop=True)
+        projected = projected[ok]
+    geoms = np.array([g for g in cleaned if g is not None])
     storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in gdf["levels"]])
     roof_storeys = np.array([_first_number(v, 0.0) for v in gdf["roof_levels"]])
     explicit = np.array([_first_number(v, 0.0) for v in gdf["height"]])
