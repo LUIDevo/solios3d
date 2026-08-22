@@ -1,0 +1,179 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <style>
+    body { margin: 0; background: #F8F7F4; }
+    a { color: #007240; text-decoration: none; }
+    a:hover { color: #005C33; }
+    * { box-sizing: border-box; }
+  </style>
+</helmet>
+
+<div style="width: 1440px; height: 900px; background: #F8F7F4; color: #1D1C19; font-family: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden; -webkit-font-smoothing: antialiased;">
+
+  <header style="height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 16px; background: #F5F4F0; border-bottom: 1px solid #E5E4E0;">
+    <svg width="20" height="20" viewBox="0 0 20 20">
+      <rect width="20" height="20" rx="5.5" fill="#1D1C19"></rect>
+      <circle cx="10" cy="8.4" r="3.1" fill="#DEA645"></circle>
+      <path d="M4.6 14.6 h10.8" stroke="#007E4B" stroke-width="2.2" stroke-linecap="round"></path>
+    </svg>
+    <span style="font-size: 14.5px; font-weight: 600; letter-spacing: -0.02em;">Solios3D</span>
+    <span style="font-size: 14px; color: #A4A3A0;">/</span>
+    <span style="display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 7px; background: #F1F0ED; font-size: 13px; font-weight: 500;">
+      Hamburg
+      <svg width="9" height="6" viewBox="0 0 9 6" fill="none" stroke="#6D6C68" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1.5 L4.5 5 L8 1.5"></path></svg>
+    </span>
+    <div style="flex: 1;"></div>
+    <div style="display: flex; gap: 2px; padding: 3px; background: #F1F0ED; border-radius: 9px;">
+      <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 11px; background: #FFFFFF; border-radius: 7px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 600;">Satellite</span>
+      <span style="display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: #6D6C68;">Matrix</span>
+    </div>
+    <span style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 13px; font-weight: 500;">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#565552" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 1.5 V9"></path><path d="M4 6 L7 9 L10 6"></path><path d="M2 11.5 H12"></path>
+      </svg>
+      Export
+    </span>
+  </header>
+
+  <div style="flex: 1; display: flex; min-height: 0;">
+
+    <aside style="width: 392px; flex: none; background: #F5F4F0; border-right: 1px solid #E5E4E0; padding: 16px; display: flex; flex-direction: column; gap: 11px;">
+
+      <div>
+        <div style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #6D6C68;">
+          <span>Scenarios</span>
+          <span style="color: #A4A3A0;">/</span>
+          <span style="color: #565552;">Altona-Nord</span>
+        </div>
+        <div style="display: flex; align-items: baseline; gap: 9px; margin-top: 7px;">
+          <span style="font-size: 27px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.05;">Altona-Nord 2026</span>
+          <span style="font-size: 20px; font-weight: 600; letter-spacing: -0.03em; color: #A4A3A0;">#AN-26</span>
+        </div>
+        <div style="display: flex; gap: 6px; margin-top: 11px;">
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 500; color: #1D1C19;">
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#6D6C68" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1.5 5 L7 1.5 L12.5 5 V12 H1.5 Z"></path><path d="M5 12 V8 H9 V12"></path>
+            </svg>
+            46 roofs
+          </span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 500; color: #1D1C19; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; letter-spacing: -0.02em;">w 0.60</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 500; color: #1D1C19;">
+            <span style="width: 6px; height: 6px; border-radius: 3px; background: #007E4B;"></span>
+            Solved 1.8 s
+          </span>
+        </div>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 10px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); padding: 13px 15px 14px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 13px; font-weight: 500; color: #6D6C68;">Capital budget</span>
+          <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">EUR</span>
+        </div>
+        <div style="display: flex; align-items: baseline; gap: 7px; margin-top: 6px;">
+          <span style="font-size: 17px; font-weight: 500; color: #6D6C68;">€</span>
+          <span style="font-size: 26px; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums;">12 400 000</span>
+        </div>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 10px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); padding: 13px 15px 15px;">
+        <span style="font-size: 13px; font-weight: 500; color: #6D6C68;">Objective balance</span>
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 9px;">
+          <div style="display: flex; align-items: baseline; gap: 7px;">
+            <span style="font-size: 21px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;">60</span>
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: #FDEED4; border-radius: 6px; font-size: 11.5px; font-weight: 500; color: #8D5400; letter-spacing: -0.01em;">Power</span>
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 7px;">
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: #DFF7E8; border-radius: 6px; font-size: 11.5px; font-weight: 500; color: #007240; letter-spacing: -0.01em;">Cooling</span>
+            <span style="font-size: 21px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;">40</span>
+          </div>
+        </div>
+        <div style="position: relative; height: 20px; margin-top: 11px;">
+          <div style="position: absolute; left: 0; right: 0; top: 6px; height: 8px; display: flex; border-radius: 4px; overflow: hidden;">
+            <div style="width: 60%; background: #DEA645;"></div>
+            <div style="width: 40%; background: #007E4B;"></div>
+          </div>
+          <div style="position: absolute; left: 60%; top: 0; width: 20px; height: 20px; margin-left: -10px; background: #FFFFFF; border: 1px solid #D6D5D0; border-radius: 10px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03);"></div>
+        </div>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 10px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); padding: 13px 15px 6px;">
+        <span style="font-size: 13px; font-weight: 500; color: #6D6C68;">Constraints</span>
+        <div style="display: flex; align-items: center; justify-content: space-between; height: 34px; margin-top: 3px; border-bottom: 1px solid #EDEDEA;">
+          <span style="font-size: 13.5px;">Minimum roof area</span>
+          <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; color: #565552;">40 m²</span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; height: 34px; border-bottom: 1px solid #EDEDEA;">
+          <span style="font-size: 13.5px;">Exclude heritage-listed roofs</span>
+          <span style="display: inline-flex; width: 30px; height: 18px; background: #1D1C19; border-radius: 9px; padding: 2px; justify-content: flex-end;"><span style="width: 14px; height: 14px; background: #FFFFFF; border-radius: 7px; box-shadow: 0 1px 2px rgba(0,0,0,0.25);"></span></span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; height: 34px; border-bottom: 1px solid #EDEDEA;">
+          <span style="font-size: 13.5px;">Exclude pitch below 15°</span>
+          <span style="display: inline-flex; width: 30px; height: 18px; background: #1D1C19; border-radius: 9px; padding: 2px; justify-content: flex-end;"><span style="width: 14px; height: 14px; background: #FFFFFF; border-radius: 7px; box-shadow: 0 1px 2px rgba(0,0,0,0.25);"></span></span>
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between; height: 34px;">
+          <span style="font-size: 13.5px; color: #565552;">Require structural survey</span>
+          <span style="display: inline-flex; width: 30px; height: 18px; background: #D6D5D0; border-radius: 9px; padding: 2px;"><span style="width: 14px; height: 14px; background: #FFFFFF; border-radius: 7px; box-shadow: 0 1px 2px rgba(0,0,0,0.2);"></span></span>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; justify-content: center; gap: 9px; height: 44px; background: #1D1C19; border-radius: 9px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03);">
+        <span style="font-size: 14px; font-weight: 600; color: #FFFFFF; letter-spacing: -0.01em;">Run allocation</span>
+        <span style="display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; background: rgba(255,255,255,0.14);">
+          <svg width="11" height="9" viewBox="0 0 13 11" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1 V6 H2.5"></path><path d="M5 3 L2 6 L5 9"></path></svg>
+        </span>
+      </div>
+
+      <div style="background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 10px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); padding: 13px 15px 14px; flex: 1; min-height: 0;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 13px; font-weight: 500; color: #6D6C68;">Result</span>
+          <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">14:22</span>
+        </div>
+
+        <div style="padding: 11px 0 10px; border-bottom: 1px solid #EDEDEA;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #565552;">
+              <span style="width: 7px; height: 7px; border-radius: 3.5px; background: #DEA645;"></span>Annual yield
+            </span>
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: #DFF7E8; border-radius: 6px; font-size: 11.5px; font-weight: 500; color: #007240; letter-spacing: -0.01em;">+0.9%</span>
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 6px; margin-top: 5px;">
+            <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; line-height: 1;">5.58</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">GWh/yr</span>
+          </div>
+        </div>
+
+        <div style="padding: 11px 0 10px; border-bottom: 1px solid #EDEDEA;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #565552;">
+              <span style="width: 7px; height: 7px; border-radius: 3.5px; background: #007E4B;"></span>Peak street cooling
+            </span>
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: #F1F0ED; border-radius: 6px; font-size: 11.5px; font-weight: 500; color: #6D6C68; letter-spacing: -0.01em;">6.4 ha shaded</span>
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 6px; margin-top: 5px;">
+            <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; line-height: 1;">−1.8</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">°C</span>
+          </div>
+        </div>
+
+        <div style="padding: 11px 0 0;">
+          <div style="display: flex; align-items: center; justify-content: space-between;">
+            <span style="font-size: 12.5px; color: #565552;">Capital committed</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; color: #6D6C68;">99.7 %</span>
+          </div>
+          <div style="display: flex; align-items: baseline; gap: 6px; margin-top: 5px;">
+            <span style="font-size: 19px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums;">€ 12 361 800</span>
+          </div>
+          <div style="height: 6px; border-radius: 3px; background: #F1F0ED; margin-top: 9px; overflow: hidden;">
+            <div style="width: 99.7%; height: 6px; border-radius: 3px; background: #1D1C19;"></div>
+          </div>
+        </div>
+      </div>
+    </aside>

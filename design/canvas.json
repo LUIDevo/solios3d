@@ -1,0 +1,18 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 1440, "h": 900, "title": "Satellite mode" },
+    { "file": "Matrix.dc.html", "x": 1560, "y": 0, "w": 1440, "h": 900, "title": "Matrix mode" },
+    { "file": "Foundations.dc.html", "x": 0, "y": 1020, "w": 1180, "h": 2560, "title": "Design foundations" },
+    { "file": "DirectionB.dc.html", "x": 1300, "y": 1020, "w": 760, "h": 480, "title": "Direction B" },
+    { "file": "DirectionC.dc.html", "x": 2140, "y": 1020, "w": 760, "h": 480, "title": "Direction C" }
+  ],
+  "annotations": [
+    { "id": "brief", "x": 0, "y": -180, "w": 620,
+      "text": "Second pass, pulled toward modern product UI: warm paper, 8 to 14px radii, one soft elevation, Instrument Sans set large and tight, chips instead of tracked capitals.\nStatic mockups, not a working prototype." },
+    { "id": "map-note", "x": 1560, "y": -180, "w": 620,
+      "text": "Both map canvases are drawn vector stand-ins, not live tiles: an abstracted aerial for Satellite, a quantised isometric field for Matrix.\nNumbers are plausible sample values." },
+    { "id": "alternates", "x": 1300, "y": 1640, "w": 760,
+      "text": "Two layout directions I did not take, kept low-fi on purpose. Each names the axis it moves along and what it costs.\nThey now use the new type and neutrals so the comparison is about layout, not styling." }
+  ],
+  "launch": { "view": "canvas" }
+}

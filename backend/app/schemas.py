@@ -43,3 +43,16 @@ class RouteResponse(BaseModel):
 
 class GeoJSONResponse(BaseModel):
     geojson: dict[str, Any]
+
+
+class MatrixRequest(BaseModel):
+    center: Point
+    dist: Annotated[int, Field(ge=300, le=4000)] = 1200
+    cell_m: Annotated[int, Field(ge=50, le=400)] = 110
+    budget_eur: Annotated[float, Field(ge=0, le=1e10)] = 12_400_000.0
+    weight: Annotated[float, Field(ge=0, le=1)] = 0.6
+
+
+class MatrixResponse(BaseModel):
+    geojson: dict[str, Any]
+    summary: dict[str, Any]

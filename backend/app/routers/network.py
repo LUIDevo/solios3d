@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 
 from app import schemas
 from app.services import graph as graph_service
+from app.services import matrix as matrix_service
 
 router = APIRouter(prefix="/api", tags=["network"])
 
@@ -47,3 +48,20 @@ def isochrone(req: schemas.IsochroneRequest) -> schemas.GeoJSONResponse:
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return schemas.GeoJSONResponse(geojson=fc)
+
+
+@router.post("/matrix", response_model=schemas.MatrixResponse)
+def matrix(req: schemas.MatrixRequest) -> schemas.MatrixResponse:
+    """Quantised cell grid over OSM buildings, with a budget-filled selection."""
+    try:
+        result = matrix_service.build_matrix(
+            req.center.lat,
+            req.center.lng,
+            dist=req.dist,
+            cell_m=req.cell_m,
+            budget_eur=req.budget_eur,
+            weight=req.weight,
+        )
+    except graph_service.GraphError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return schemas.MatrixResponse(**result)

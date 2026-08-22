@@ -1,0 +1,6 @@
+#E2A600,#00A159 solarL0.76 coolL0.62
+#E2A600,#10AE65 solarL0.76 coolL0.66
+#E2A600,#2BBB71 solarL0.76 coolL0.7
+#EFB300,#00A159 solarL0.8 coolL0.62
+#EFB300,#10AE65 solarL0.8 coolL0.66
+#EFB300,#2BBB71 solarL0.8 coolL0.7

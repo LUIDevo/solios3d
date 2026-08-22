@@ -1,12 +1,54 @@
 @import "tailwindcss";
 
-/* MapLibre's default control chrome is light; nudge it toward the dark UI. */
-.maplibregl-ctrl-group {
-  background: rgb(15 23 42 / 0.85);
+@theme {
+  --color-canvas: #f8f7f4;
+  --color-rail: #f5f4f0;
+  --color-surface: #ffffff;
+  --color-tint: #f1f0ed;
+  --color-rowline: #ededea;
+  --color-edge: #e5e4e0;
+  --color-edge-strong: #d6d5d0;
+  --color-ink: #1d1c19;
+  --color-ink-70: #565552;
+  --color-ink-50: #6d6c68;
+  --color-ink-30: #a4a3a0;
+
+  --color-solar: #dea645;
+  --color-solar-tint: #fdeed4;
+  --color-solar-ink: #8d5400;
+  --color-cooling: #007e4b;
+  --color-cooling-tint: #dff7e8;
+  --color-cooling-ink: #007240;
+
+  --color-dark-ground: #0c0b09;
+  --color-dark-surface: #1b1a17;
+  --color-dark-edge: #35332e;
+  --color-dark-tint: #26241f;
+  --color-dark-text: #f5f4f0;
+  --color-dark-muted: #9c9a93;
+
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  --shadow-card: 0 1px 2px rgb(29 28 25 / 0.05), 0 1px 1px rgb(29 28 25 / 0.03);
+  --shadow-float: 0 4px 14px rgb(29 28 25 / 0.1), 0 1px 3px rgb(29 28 25 / 0.07);
+  --shadow-float-dark: 0 6px 20px rgb(0 0 0 / 0.42), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-drawer: 0 -6px 20px rgb(29 28 25 / 0.07);
 }
-.maplibregl-ctrl-group button + button {
-  border-top-color: rgb(255 255 255 / 0.1);
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
+
+/* MapLibre sets position: relative on its container from an unlayered stylesheet,
+   which beats Tailwind's layered utilities. Size the container, never position it. */
 .maplibregl-ctrl-attrib {
+  font-family: var(--font-sans);
   font-size: 10px;
+  background: rgb(27 26 23 / 0.8) !important;
+  color: var(--color-dark-muted);
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--color-dark-muted);
 }

@@ -1,0 +1,197 @@
+
+    <section style="flex: 1; position: relative; min-width: 0; background: #F8F7F4;">
+      <svg width="1048" height="596" viewBox="0 0 1048 596" style="position: absolute; left: 0; top: 0;">
+<!--MAP-->
+      </svg>
+
+      <div style="position: absolute; left: 16px; top: 16px; display: flex; gap: 2px; padding: 4px; background: #FFFFFF; border: 1px solid #E5E4E0; box-shadow: 0 4px 14px rgba(29,28,25,0.10), 0 1px 3px rgba(29,28,25,0.07); border-radius: 10px;">
+        <span style="display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 7px; background: #F1F0ED; font-size: 12.5px; font-weight: 500;">
+          <span style="width: 8px; height: 8px; border-radius: 2px; background: #DEA645;"></span>Roofs
+        </span>
+        <span style="display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 7px; background: #F1F0ED; font-size: 12.5px; font-weight: 500;">
+          <span style="width: 8px; height: 8px; border-radius: 2px; background: #007E4B;"></span>Shade
+        </span>
+        <span style="display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: #6D6C68;">
+          <span style="width: 8px; height: 8px; border-radius: 2px; border: 1px solid #A4A3A0;"></span>Candidates
+        </span>
+      </div>
+
+      <svg width="148" height="84" viewBox="0 0 148 84" style="position: absolute; left: 588px; top: 178px;">
+        <path d="M0 82 L44 82 L148 8" fill="none" stroke="#1D1C19" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"></path>
+        <circle cx="2" cy="81" r="3.5" fill="#FFFFFF" stroke="#1D1C19" stroke-width="1.5"></circle>
+      </svg>
+
+      <div style="position: absolute; left: 730px; top: 110px; width: 254px; background: #FFFFFF; border: 1px solid #E5E4E0; box-shadow: 0 4px 14px rgba(29,28,25,0.10), 0 1px 3px rgba(29,28,25,0.07); border-radius: 12px; overflow: hidden;">
+        <div style="padding: 12px 14px 11px; border-bottom: 1px solid #EDEDEA;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <span style="font-size: 14px; font-weight: 600; letter-spacing: -0.02em;">Behringstraße 12</span>
+            <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; background: #FDEED4; font-size: 11px; font-weight: 500; color: #8D5400;">Selected</span>
+          </div>
+          <div style="font-size: 12px; color: #6D6C68; margin-top: 3px;">Ottensen · flat roof · 12° south</div>
+        </div>
+        <div style="padding: 6px 14px 11px;">
+
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 24px;">
+            <span style="display: inline-flex; align-items: center; font-size: 12.5px; color: #565552;">Roof area</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: -0.02em;">1 240 m²</span>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 24px;">
+            <span style="display: inline-flex; align-items: center; font-size: 12.5px; color: #565552;">Capacity</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: -0.02em;">186 kWp</span>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 24px;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #565552;"><span style="width: 7px; height: 7px; border-radius: 3.5px; background: #DEA645;"></span>Annual yield</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: -0.02em;">172 MWh</span>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 24px;">
+            <span style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: #565552;"><span style="width: 7px; height: 7px; border-radius: 3.5px; background: #007E4B;"></span>Street cooling</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: -0.02em;">−0.21 °C</span>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 5px; padding-top: 6px; border-top: 1px solid #EDEDEA;">
+            <span style="font-size: 12.5px; color: #565552;">Capital</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 500; letter-spacing: -0.02em;">€ 362 700</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="position: absolute; right: 16px; top: 16px; display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E5E4E0; box-shadow: 0 4px 14px rgba(29,28,25,0.10), 0 1px 3px rgba(29,28,25,0.07); border-radius: 10px; overflow: hidden;">
+        <div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #EDEDEA;">
+          <svg width="13" height="13" viewBox="0 0 12 12" stroke="#565552" stroke-width="1.6" stroke-linecap="round"><path d="M6 1 V11 M1 6 H11"></path></svg>
+        </div>
+        <div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #EDEDEA;">
+          <svg width="13" height="13" viewBox="0 0 12 12" stroke="#565552" stroke-width="1.6" stroke-linecap="round"><path d="M1 6 H11"></path></svg>
+        </div>
+        <div style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;">
+          <span style="font-size: 11px; font-weight: 600; letter-spacing: -0.01em;">3D</span>
+        </div>
+      </div>
+
+      <div style="position: absolute; left: 16px; bottom: 284px; background: #FFFFFF; border: 1px solid #E5E4E0; box-shadow: 0 4px 14px rgba(29,28,25,0.10), 0 1px 3px rgba(29,28,25,0.07); border-radius: 8px; padding: 7px 10px 6px;">
+        <svg width="76" height="8" viewBox="0 0 76 8">
+          <path d="M1 1 V7 M75 1 V7 M1 7 H75" fill="none" stroke="#565552" stroke-width="1.3" stroke-linecap="round"></path>
+        </svg>
+        <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10px; color: #565552; margin-top: 3px; letter-spacing: -0.02em;">200 m</div>
+      </div>
+
+      <div style="position: absolute; right: 16px; bottom: 284px; background: #FFFFFF; border: 1px solid #E5E4E0; box-shadow: 0 4px 14px rgba(29,28,25,0.10), 0 1px 3px rgba(29,28,25,0.07); border-radius: 10px; padding: 11px 13px 12px;">
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          
+          <div style="display: flex; align-items: center; gap: 11px;">
+            <span style="font-size: 12px; color: #565552; width: 78px;">Yield</span>
+            <div style="display: flex; gap: 2px; border-radius: 4px; overflow: hidden;"><div style="width: 24px; height: 8px; background: #FDEED4;"></div><div style="width: 24px; height: 8px; background: #EED5AF;"></div><div style="width: 24px; height: 8px; background: #DEB77A;"></div><div style="width: 24px; height: 8px; background: #C08E3C;"></div><div style="width: 24px; height: 8px; background: #9A6509;"></div></div>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; color: #6D6C68; letter-spacing: -0.02em;">300–1 150 kWh/m²a</span>
+          </div>
+          
+          <div style="display: flex; align-items: center; gap: 11px;">
+            <span style="font-size: 12px; color: #565552; width: 78px;">Cast shade</span>
+            <div style="display: flex; gap: 2px; border-radius: 4px; overflow: hidden;"><div style="width: 24px; height: 8px; background: #DFF7E8;"></div><div style="width: 24px; height: 8px; background: #BCE5CB;"></div><div style="width: 24px; height: 8px; background: #8ECFA9;"></div><div style="width: 24px; height: 8px; background: #52AE7D;"></div><div style="width: 24px; height: 8px; background: #007E4B;"></div></div>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10.5px; color: #6D6C68; letter-spacing: -0.02em;">0–6 h, 12:00–18:00</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 268px; background: #FFFFFF; border-top: 1px solid #E5E4E0; border-radius: 14px 14px 0 0; box-shadow: 0 -6px 20px rgba(29,28,25,0.07); display: flex; flex-direction: column; overflow: hidden;">
+        <div style="height: 50px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid #EDEDEA;">
+          <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.02em;">Selected roofs</span>
+          <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: #F1F0ED; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; color: #565552;">46</span>
+          <div style="flex: 1;"></div>
+          <span style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 500;">
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#6D6C68" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4 H12 M4 7 H10 M6 10 H8"></path></svg>
+            Capital
+          </span>
+          <span style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: #FFFFFF; border: 1px solid #E5E4E0; border-radius: 8px; box-shadow: 0 1px 2px rgba(29,28,25,0.05), 0 1px 1px rgba(29,28,25,0.03); font-size: 12.5px; font-weight: 500;">Export CSV</span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 30px; font-size: 12px; font-weight: 500; color: #6D6C68;">
+          <span>#</span><span>Address</span><span>District</span>
+          <span style="text-align: right;">Roof area</span><span style="text-align: right;">Capacity</span>
+          <span style="text-align: right;">Yield</span><span style="text-align: right;">Cooling</span>
+          <span style="text-align: right;">Capital</span><span style="text-align: right;">LCOE</span>
+        </div>
+        <div style="position: relative; flex: 1; min-height: 0;">
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA;">
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">01</span>
+            <span style="font-size: 13.5px; font-weight: 400; letter-spacing: -0.01em;">Max-Brauer-Allee 214</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Altona-Nord</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">1 610 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">241 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">208 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.09 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 530 200</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">10.2</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA; background: #F8F7F4;">
+            <span style="display: flex; align-items: center; gap: 8px;"><span style="width: 3px; height: 18px; border-radius: 2px; background: #DEA645;"></span><span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">02</span></span>
+            <span style="font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em;">Behringstraße 12</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Ottensen</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">1 240 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">186 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">172 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.21 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 362 700</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">8.4</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA;">
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">03</span>
+            <span style="font-size: 13.5px; font-weight: 400; letter-spacing: -0.01em;">Große Bergstraße 154</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Altona-Altstadt</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">980 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">147 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">130 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.18 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 308 700</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">9.5</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA;">
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">04</span>
+            <span style="font-size: 13.5px; font-weight: 400; letter-spacing: -0.01em;">Ottenser Hauptstraße 8</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Ottensen</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">860 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">129 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">118 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.16 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 251 600</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">8.5</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA;">
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">05</span>
+            <span style="font-size: 13.5px; font-weight: 400; letter-spacing: -0.01em;">Bahrenfelder Straße 79</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Ottensen</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">740 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">111 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">103 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.14 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 232 000</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">9.0</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 40px minmax(0, 1fr) 126px 94px 90px 92px 96px 110px 74px; align-items: center; padding: 0 18px; height: 36px; border-bottom: 1px solid #EDEDEA;">
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11px; color: #6D6C68;">06</span>
+            <span style="font-size: 13.5px; font-weight: 400; letter-spacing: -0.01em;">Holstenstraße 22</span>
+            <span style="font-size: 12.5px; color: #6D6C68;">Altona-Nord</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">690 m²</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #565552;">103 kWp</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">94 MWh</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;">−0.11 °C</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500;">€ 216 300</span>
+            <span style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 11.5px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums; color: #6D6C68;">9.2</span>
+          </div>
+
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 26px; background: linear-gradient(to bottom, rgba(255,255,255,0), #FFFFFF);"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

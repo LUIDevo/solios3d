@@ -1,0 +1,60 @@
+
+neutrals (paper/ink, hue 145, chroma <=0.006)
+  --paper            #F4F6F4   oklch(0.972 0.003 145)
+  --surface          #FFFFFF   oklch(1.0 0.0 145)
+  --ink              #161815   oklch(0.205 0.006 145)
+  --ink-70           #4E504E   oklch(0.43 0.005 145)
+  --ink-50           #747674   oklch(0.565 0.004 145)
+  --ink-30           #A3A5A3   oklch(0.72 0.004 145)
+  --hairline         #DBDDDB   oklch(0.895 0.003 145)
+  --hairline-strong  #C6C8C6   oklch(0.83 0.003 145)
+
+channel accents (L .72 / C .13)
+  --solar            #D19936   oklch(0.72 0.13 78)
+  --cooling          #5EBC7B   oklch(0.72 0.13 152)
+
+solar ramp light->dark (hue 78)
+  --solar-1          #FAEFDA   oklch(0.955 0.03 84)
+  --solar-2          #F3DBB0   oklch(0.9 0.062 82)
+  --solar-3          #EBC482   oklch(0.84 0.095 80)
+  --solar-4          #E0AE57   oklch(0.78 0.12 79)
+  --solar-5          #D09029   oklch(0.7 0.135 74)
+
+cooling ramp light->dark (hue 152)
+  --cool-1           #E2F6E6   oklch(0.955 0.03 152)
+  --cool-2           #C0EBCA   oklch(0.9 0.062 152)
+  --cool-3           #9BDDAC   oklch(0.84 0.095 152)
+  --cool-4           #79CD91   oklch(0.78 0.12 152)
+  --cool-5           #4EB677   oklch(0.7 0.135 154)
+
+matrix ground + neon (dark surface)
+  --ground           #0A0D0B   oklch(0.155 0.006 152)
+  --ground-2         #151815   oklch(0.205 0.008 152)
+  --grid             #282D29   oklch(0.29 0.01 152)
+  --grid-hot         #383F3A   oklch(0.36 0.014 152)
+  --neon-solar-1     #846324   oklch(0.52 0.09 80)
+  --neon-solar-2     #AD7C0E   oklch(0.62 0.125 80)
+  --neon-solar-3     #D79700   oklch(0.72 0.155 80)
+  --neon-solar-4     #F8B300   oklch(0.81 0.175 82)
+  --neon-solar-5     #FFD500   oklch(0.89 0.185 92)
+  --neon-cool-1      #3D784F   oklch(0.52 0.09 152)
+  --neon-cool-2      #419B5F   oklch(0.62 0.125 152)
+  --neon-cool-3      #48C072   oklch(0.72 0.155 152)
+  --neon-cool-4      #55E086   oklch(0.81 0.175 152)
+  --neon-cool-5      #71FC97   oklch(0.89 0.185 150)
+#DEA645,#007E4B solarL0.76h78 coolL0.52h158
+#DEA645,#1A8A51 solarL0.76h78 coolL0.56h155
+#DEA645,#00794C solarL0.76h78 coolL0.5h162
+#DEA645,#359658 solarL0.76h78 coolL0.6h152
+#E3AD4B,#007E4B solarL0.78h80 coolL0.52h158
+#E3AD4B,#1A8A51 solarL0.78h80 coolL0.56h155
+#E3AD4B,#00794C solarL0.78h80 coolL0.5h162
+#E3AD4B,#359658 solarL0.78h80 coolL0.6h152
+#DD9C42,#007E4B solarL0.74h72 coolL0.52h158
+#DD9C42,#1A8A51 solarL0.74h72 coolL0.56h155
+#DD9C42,#00794C solarL0.74h72 coolL0.5h162
+#DD9C42,#359658 solarL0.74h72 coolL0.6h152
+#E5B650,#007E4B solarL0.8h84 coolL0.52h158
+#E5B650,#1A8A51 solarL0.8h84 coolL0.56h155
+#E5B650,#00794C solarL0.8h84 coolL0.5h162
+#E5B650,#359658 solarL0.8h84 coolL0.6h152

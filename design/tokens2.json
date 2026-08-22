@@ -1,0 +1,19 @@
+{
+ "canvas": "#F8F7F4",
+ "rail": "#F5F4F0",
+ "surface": "#FFFFFF",
+ "border": "#E5E4E0",
+ "borderStrong": "#D6D5D0",
+ "rowline": "#EDEDEA",
+ "ink": "#1D1C19",
+ "ink70": "#565552",
+ "ink50": "#71706C",
+ "ink30": "#A4A3A0",
+ "solar": "#DEA645",
+ "cooling": "#007E4B",
+ "solarTint": "#FDEED4",
+ "solarInk": "#8D5400",
+ "coolTint": "#DFF7E8",
+ "coolInk": "#007240",
+ "neutTint": "#F1F0ED"
+}

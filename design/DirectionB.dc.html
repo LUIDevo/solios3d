@@ -1,0 +1,67 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+  <style>
+    body { margin: 0; background: #F8F7F4; }
+    a { color: #007240; text-decoration: none; }
+    a:hover { color: #005C33; }
+    * { box-sizing: border-box; }
+  </style>
+</helmet>
+<div style="position: relative; width: 760px; height: 480px; background: #0C0B09; color: #F8F7F4; font-family: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif; overflow: hidden;">
+
+  <svg width="760" height="392" viewBox="0 0 760 392" style="position: absolute; left: 0; top: 0;">
+    <rect width="760" height="392" fill="#131210"></rect>
+    <g stroke="#24231E" stroke-width="1">
+      <path d="M-40 120 L800 60 M-40 210 L800 150 M-40 300 L800 240 M120 -20 L60 420 M300 -20 L240 420 M480 -20 L420 420 M660 -20 L600 420"></path>
+    </g>
+    <g fill="#302E28">
+      <rect x="150" y="96" width="66" height="40"></rect><rect x="248" y="150" width="80" height="46"></rect>
+      <rect x="410" y="112" width="72" height="44"></rect><rect x="510" y="206" width="90" height="50"></rect>
+      <rect x="196" y="256" width="74" height="42"></rect><rect x="352" y="286" width="86" height="46"></rect>
+    </g>
+    <g fill="#8D5F00"><rect x="262" y="140" width="52" height="30"></rect><rect x="424" y="102" width="46" height="28"></rect></g>
+    <g fill="#005D30"><rect x="262" y="170" width="66" height="22"></rect><rect x="424" y="130" width="58" height="20"></rect></g>
+  </svg>
+
+  <div style="position: absolute; left: 18px; top: 18px; width: 208px; background: rgba(10,13,11,0.86); border: 1px solid #35332E; border-radius: 10px; padding: 13px 14px;">
+    <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 9.5px; letter-spacing: 0.1em; color: #6D6C68;">ALLOCATION</div>
+    <div style="margin-top: 11px;"><div style="display: flex; flex-direction: column; gap: 7px;"><div style="height: 6px; width: 178px; background: #302E28;"></div><div style="height: 6px; width: 118px; background: #302E28;"></div></div></div>
+    <div style="display: flex; height: 6px; margin-top: 15px;"><div style="width: 60%; background: #BE8800;"></div><div style="width: 40%; background: #008145;"></div></div>
+    <div style="margin-top: 14px;"><div style="display: flex; flex-direction: column; gap: 7px;"><div style="height: 6px; width: 178px; background: #302E28;"></div><div style="height: 6px; width: 156px; background: #302E28;"></div><div style="height: 6px; width: 132px; background: #302E28;"></div></div></div>
+    <div style="height: 26px; background: #F8F7F4; margin-top: 16px;"></div>
+  </div>
+
+  <div style="position: absolute; right: 18px; bottom: 106px; width: 244px; background: rgba(10,13,11,0.86); border: 1px solid #35332E; border-radius: 10px; padding: 13px 14px;">
+    <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 9.5px; letter-spacing: 0.1em; color: #6D6C68;">RESULT</div>
+    <div style="display: flex; gap: 22px; margin-top: 11px;">
+      <div>
+        <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.02em;">5.58</div>
+        <div style="height: 3px; width: 42px; background: #BE8800; margin-top: 5px;"></div>
+      </div>
+      <div>
+        <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.02em;">−1.8</div>
+        <div style="height: 3px; width: 42px; background: #008145; margin-top: 5px;"></div>
+      </div>
+    </div>
+    <div style="margin-top: 13px;"><div style="display: flex; flex-direction: column; gap: 7px;"><div style="height: 6px; width: 214px; background: #302E28;"></div><div style="height: 6px; width: 168px; background: #302E28;"></div></div></div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 22px 14px; border-top: 1px solid #35332E;">
+    <div style="display: flex; align-items: baseline; gap: 10px;">
+      <span style="font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: #F8F7F4;">Direction B · Dark instrument</span>
+      <span style="font-size: 11.5px; color: #A4A3A0;">Map is the document. Chrome floats on top of it.</span>
+    </div>
+    <div style="font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 10px; color: #A4A3A0; margin-top: 5px;">TRADE-OFF · Immersive at a wall display, but long tables lose the paper legibility of Direction A.</div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
