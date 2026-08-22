@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { fixed, group, money } from "../lib/format";
-import { muted, panel, POWER, rule, SHADE } from "../lib/ui";
+import { muted, panel, POWER, rule } from "../lib/ui";
 import { currencySymbol, matrix, matrixStore, type Basemap } from "../store/matrix-store";
 import { useStore } from "../store/solid-zustand";
 
@@ -12,24 +12,16 @@ const MODES: Basemap[] = ["dark", "light", "satellite"];
 export function Rail() {
   const dark = useStore(matrixStore, (s) => s.basemap !== "light");
   const basemap = useStore(matrixStore, (s) => s.basemap);
-  const weight = useStore(matrixStore, (s) => s.weight);
   const budget = useStore(matrixStore, (s) => s.budget);
   const summary = useStore(matrixStore, (s) => s.summary);
   const status = useStore(matrixStore, (s) => s.status);
   const cities = useStore(matrixStore, (s) => s.cities);
   const city = useStore(matrixStore, (s) => s.city);
   const civicOnly = useStore(matrixStore, (s) => s.civicOnly);
+  const phase = useStore(matrixStore, (s) => s.phase);
+  const lastRunMs = useStore(matrixStore, (s) => s.lastRunMs);
 
   const symbol = useStore(matrixStore, currencySymbol);
-
-  const power = () => Math.round(weight() * 100);
-
-  let track!: HTMLDivElement;
-  const setFromPointer = (clientX: number) => {
-    const box = track.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
-    matrix.setWeight(Math.round(ratio * 100) / 100);
-  };
 
   const Label = (props: { children: unknown; aside?: string }) => (
     <div class="flex items-center justify-between">
@@ -87,6 +79,11 @@ export function Rail() {
         <div class={`mt-0.5 font-mono text-[10.5px] tracking-[-0.02em] ${muted(dark())}`}>
           {summary() ? `${group(summary()!.buildings_total)} buildings in view` : "loading…"}
         </div>
+        <Show when={summary()?.outside_study_area}>
+          <div class={`mt-1 text-[10.5px] leading-[1.4] ${muted(dark())}`}>
+            The view runs past the modelled area; buildings stop at its edge.
+          </div>
+        </Show>
       </div>
 
       <div class={`border-b px-4 py-3 ${rule(dark())}`}>
@@ -146,76 +143,48 @@ export function Rail() {
         </div>
       </div>
 
-      <div class={`border-b px-4 py-3 ${rule(dark())}`}>
-        <Label aside={`w ${fixed(weight(), 2)}`}>Objective balance</Label>
-        <div class="mt-2 flex items-center justify-between">
-          <div class="flex items-baseline gap-[7px]">
-            <span class="text-[18px] font-bold tracking-[-0.03em] tabular-nums">{power()}</span>
-            <span class="text-[11px] font-medium" style={{ color: POWER(dark()) }}>
-              POWER
-            </span>
-          </div>
-          <div class="flex items-baseline gap-[7px]">
-            <span class="text-[11px] font-medium" style={{ color: SHADE(dark()) }}>
-              SHADE
-            </span>
-            <span class="text-[18px] font-bold tracking-[-0.03em] tabular-nums">
-              {100 - power()}
-            </span>
-          </div>
-        </div>
-        <div
-          ref={track}
-          onPointerDown={(e) => {
-            try {
-              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-            } catch {
-              /* not capturable */
-            }
-            setFromPointer(e.clientX);
-          }}
-          onPointerMove={(e) => e.buttons === 1 && setFromPointer(e.clientX)}
-          class="relative mt-2 h-5 cursor-ew-resize touch-none"
-        >
-          <div class="absolute inset-x-0 top-2 flex h-1.5 overflow-hidden rounded-full">
-            <div style={{ width: `${power()}%`, background: POWER(dark()) }} />
-            <div class="flex-1" style={{ background: SHADE(dark()) }} />
-          </div>
-          <div
-            class="absolute top-0 size-5 rounded-full border-2 shadow-float"
-            style={{
-              left: `${power()}%`,
-              "margin-left": "-10px",
-              background: dark() ? "var(--color-arc-text)" : "#fff",
-              "border-color": dark() ? "var(--color-arc-edge)" : "var(--color-lite-edge)",
-            }}
-          />
-        </div>
-      </div>
-
       <div class="px-4 py-3">
         <button
           type="button"
           onClick={() => void matrix.run()}
-          class="h-9 w-full rounded-lg text-[12.5px] font-semibold tracking-[0.02em] uppercase transition hover:opacity-90"
+          disabled={status() === "loading"}
+          class="h-9 w-full rounded-lg text-[12.5px] font-semibold tracking-[0.02em] uppercase transition hover:opacity-90 disabled:opacity-60"
           style={{
             background: dark() ? "var(--color-arc-text)" : "var(--color-lite-text)",
             color: dark() ? "var(--color-arc-ground)" : "#fff",
           }}
         >
-          {status() === "loading" ? "Solving…" : "Run allocation"}
+          {status() !== "loading"
+            ? "Run allocation"
+            : phase() === "region"
+              ? "Loading buildings…"
+              : "Allocating…"}
         </button>
+        {/* Say how long the last run took. A greedy pass over a cached region is
+            milliseconds; only a cold region costs seconds, and that distinction was
+            invisible while both states said "Solving…". */}
+        <div class={`mt-1.5 text-center font-mono text-[10.5px] ${muted(dark())}`}>
+          <Show when={status() === "error"} fallback={
+            <Show when={lastRunMs() !== null}>
+              solved in {lastRunMs()! < 1000
+                ? `${lastRunMs()} ms`
+                : `${(lastRunMs()! / 1000).toFixed(1)} s`}
+            </Show>
+          }>
+            <span style={{ color: POWER(dark()) }}>run failed — try again</span>
+          </Show>
+        </div>
       </div>
 
       <Show when={summary()}>
         {(s) => (
           <div class={`border-t px-4 py-3 ${rule(dark())}`}>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="flex items-end justify-between">
               <div>
-                <Label>Yield</Label>
+                <Label>Annual yield</Label>
                 <div class="mt-1 flex items-baseline gap-1">
                   <span
-                    class="text-[22px] leading-none font-bold tracking-[-0.04em] tabular-nums"
+                    class="text-[26px] leading-none font-bold tracking-[-0.04em] tabular-nums"
                     style={{ color: POWER(dark()) }}
                   >
                     {fixed(s().yield_gwh, 2)}
@@ -223,16 +192,15 @@ export function Rail() {
                   <span class={`text-[10.5px] ${muted(dark())}`}>GWh/yr</span>
                 </div>
               </div>
-              <div>
-                <Label>Heat relief</Label>
+              {/* Capacity, not a roof count: past DRAW_LIMIT the table below lists
+                  only the drawn ones, and two counts that disagree read as a bug. */}
+              <div class="text-right">
+                <Label>Capacity</Label>
                 <div class="mt-1 flex items-baseline gap-1">
-                  <span
-                    class="text-[22px] leading-none font-bold tracking-[-0.04em] tabular-nums"
-                    style={{ color: SHADE(dark()) }}
-                  >
-                    {fixed(s().cooling_c, 2)}
+                  <span class="text-[26px] leading-none font-bold tracking-[-0.04em] tabular-nums">
+                    {fixed(s().capacity_kwp / 1000, 1)}
                   </span>
-                  <span class={`text-[10.5px] ${muted(dark())}`}>°C</span>
+                  <span class={`text-[10.5px] ${muted(dark())}`}>MWp</span>
                 </div>
               </div>
             </div>

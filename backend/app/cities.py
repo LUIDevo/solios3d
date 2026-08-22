@@ -27,6 +27,9 @@ CITY_SPECS: list[dict[str, Any]] = [
         # Full metro, no precomputed physics. Used wherever `extract` runs out.
         "raw": "data/nyc-buildings.fgb",
         "civic": "data/nyc-civic.csv",
+        # Fixed UTM zone. OSMnx's estimate_utm_crs unions every geometry in the view
+        # to find its centroid, which was 2.7 s of a wide request on its own.
+        "crs": "EPSG:32618",       # UTM 18N
         "specific_yield": 1300.0,
         "currency": "USD",
         "symbol": "$",
@@ -40,6 +43,7 @@ CITY_SPECS: list[dict[str, Any]] = [
         "extracts": ["data/toronto-solar-walk.fgb", "data/toronto-solar.fgb"],
         "raw": "data/toronto-buildings.fgb",
         "civic": "data/toronto-civic.csv",
+        "crs": "EPSG:32617",       # UTM 17N
         "specific_yield": 1150.0,
         "currency": "CAD",
         "symbol": "C$",
@@ -53,6 +57,7 @@ CITY_SPECS: list[dict[str, Any]] = [
         "extracts": ["data/hamburg-solar-walk.fgb", "data/buildings-solar.fgb"],
         "raw": "data/buildings.fgb",
         "civic": "data/hamburg-civic.csv",
+        "crs": "EPSG:32632",       # UTM 32N
         "specific_yield": 950.0,
         "currency": "EUR",
         "symbol": "€",

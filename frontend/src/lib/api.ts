@@ -4,8 +4,6 @@ import type { FeatureCollection } from "geojson";
 const BASE = "/api";
 
 export type LngLat = { lng: number; lat: number };
-export type Channel = "power" | "cooling";
-
 export type BuildingProps = {
   /** OSM id: the key an allocation is merged on. Unique; `label` is what is shown. */
   id: string;
@@ -13,7 +11,6 @@ export type BuildingProps = {
   /** "" for private stock, otherwise government / education / health / civic. */
   civic_kind: string;
   civic_label: string;
-  channel: Channel;
   level: number;
   selected: boolean;
   eligible: boolean;
@@ -23,8 +20,6 @@ export type BuildingProps = {
   roof_shaded_pct: number;
   capacity_kwp: number;
   yield_mwh: number;
-  street_shade_m2: number;
-  cooling_c: number;
   capital_eur: number;
 };
 
@@ -36,11 +31,11 @@ export type Summary = {
   buildings_eligible: number;
   buildings_public: number;
   civic_only?: boolean;
+  /** The view runs past the edge of the city's modelled study area. */
+  outside_study_area?: boolean;
   roofs_selected: number;
   capacity_kwp: number;
   yield_gwh: number;
-  cooling_c: number;
-  street_shade_ha: number;
   mean_roof_shading_pct: number;
   capital_eur: number;
   budget_eur: number;
@@ -54,13 +49,11 @@ export type MatrixRequest = {
   center: LngLat;
   bbox: Bbox | null;
   budget_eur: number;
-  weight: number;
 };
 
 export type MatrixResponse = {
   geojson: FeatureCollection;
   /** Street area in shadow at the design hour, as computed by the model. */
-  shade: FeatureCollection;
   summary: Summary;
 };
 
@@ -72,18 +65,16 @@ export async function fetchMatrix(req: MatrixRequest, signal?: AbortSignal): Pro
       center: { lat: req.center.lat, lng: req.center.lng },
       bbox: req.bbox,
       budget_eur: req.budget_eur,
-      weight: req.weight,
     }),
     signal,
   });
   return handle(res, signal);
 }
 
-/** Geometry + precomputed shade for a view, independent of budget and weight. */
+/** Geometry for a view, independent of the budget. */
 export type RegionData = {
   bbox: Bbox;
   geojson: FeatureCollection;
-  shade: FeatureCollection;
   summary: {
     buildings_total: number;
     buildings_eligible: number;
@@ -96,7 +87,7 @@ export type RegionData = {
 /** Per-building selection keyed by building id, plus the headline numbers. */
 export type Allocation = Record<
   string,
-  { selected: boolean; channel: Channel; level: number }
+  { selected: boolean; level: number }
 >;
 
 export type AllocateData = { allocation: Allocation; summary: Summary };
@@ -147,14 +138,13 @@ export async function fetchAllocate(
   bbox: Bbox,
   city: string | null,
   budget_eur: number,
-  weight: number,
   civic_only: boolean,
   signal?: AbortSignal,
 ): Promise<AllocateData> {
   const res = await fetch(`${BASE}/allocate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ bbox, budget_eur, weight, city, civic_only }),
+    body: JSON.stringify({ bbox, budget_eur, city, civic_only }),
     signal,
   });
   return handle<AllocateData>(res, signal);

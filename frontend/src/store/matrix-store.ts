@@ -17,43 +17,45 @@ export type Basemap = "dark" | "light" | "satellite";
 
 export type Status = "idle" | "loading" | "error";
 
+/** What a run is actually doing. Fetching a region is seconds and fetching an
+ *  allocation is milliseconds, so reporting both as "solving" made the fast half
+ *  look broken and the slow half look hung. */
+export type Phase = "region" | "allocate" | null;
+
 export type MatrixState = {
   center: LngLat;
   bbox: Bbox | null;
   tooLarge: boolean;
   budget: number;
-  weight: number;
   /** Hold the allocator to public estate — the only roofs a city can actually fund. */
   civicOnly: boolean;
-  /** Whether the translucent street-shade layer is rendered (zoom-gated). */
-  showShadows: boolean;
   basemap: Basemap;
   city: string | null;
   prefetch: "idle" | "loading" | "ready";
   cities: City[];
 
   cells: FeatureCollection | null;
-  shade: FeatureCollection | null;
   summary: Summary | null;
   selected: BuildingProps | null;
   status: Status;
+  phase: Phase;
   error: string | null;
   lastRunMs: number | null;
+  /** When the current run started, so the UI can count up while it waits. */
+  startedAt: number | null;
 
-  // Geometry + shade are immutable per region, so they live in a client-side cache
-  // keyed by the snapped region bbox. Moving the budget/weight re-runs only the
+  // Geometry is immutable per region, so it lives in a client-side cache keyed by
+  // the snapped region bbox. Moving the budget re-runs only the
   // (tiny) allocation against the region the viewport already holds — the buildings
   // and shadows are never re-downloaded or recomputed while they are in frame.
   regions: Record<string, RegionData>;
   currentRegionKey: string | null;
 
-  setWeight: (weight: number) => void;
   setBudget: (budget: number) => void;
   setCivicOnly: (civicOnly: boolean) => void;
   setBbox: (bbox: Bbox) => void;
   setTooLarge: (tooLarge: boolean) => void;
   setCenter: (center: LngLat) => void;
-  setShowShadows: (show: boolean) => void;
   setBasemap: (basemap: Basemap) => void;
   setCity: (id: string) => void;
   /** Load a city's opening view up front, so entering the map paints immediately. */
@@ -126,7 +128,7 @@ function pruneRegions(regions: Record<string, RegionData>): Record<string, Regio
 }
 
 export const matrixStore = createStore<MatrixState>((set, get) => {
-  /** Re-running after a weight/budget change only redoes the allocation, so it is
+  /** Re-running after a budget change only redoes the allocation, so it is
       cheap enough to fire while a slider handle is still moving. */
   const scheduleRun = (ms = 220) => {
     if (debounce) clearTimeout(debounce);
@@ -138,29 +140,24 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     bbox: null,
     tooLarge: false,
     budget: 12_400_000,
-    weight: 0.6,
     civicOnly: true,
-    showShadows: true,
     basemap: "dark",
     city: null,
     prefetch: "idle",
     cities: [],
 
     cells: null,
-    shade: null,
     summary: null,
     selected: null,
     status: "idle",
+    phase: null,
     error: null,
     lastRunMs: null,
+    startedAt: null,
 
     regions: {},
     currentRegionKey: null,
 
-    setWeight: (weight) => {
-      set({ weight });
-      scheduleRun();
-    },
     setBudget: (budget) => {
       set({ budget });
       scheduleRun(400);
@@ -175,7 +172,6 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     },
     setTooLarge: (tooLarge) => set({ tooLarge }),
     setCenter: (center) => set({ center }),
-    setShowShadows: (showShadows) => set({ showShadows }),
     setBasemap: (basemap) => set({ basemap }),
 
     loadCities: async () => {
@@ -199,11 +195,10 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         const region = {
           bbox: res.summary.region_bbox as Bbox,
           geojson: res.geojson,
-          shade: res.shade,
           summary: res.summary,
         };
         const { allocation, summary } = await fetchAllocate(
-          region.bbox, id, city.budget_eur, get().weight, get().civicOnly,
+          region.bbox, id, city.budget_eur, get().civicOnly,
         );
         // Picking a second city before the first has answered used to let the older
         // response land last, writing its centre and its buildings over the city the
@@ -213,7 +208,6 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
           regions: pruneRegions({ ...get().regions, [key]: region }),
           currentRegionKey: key,
           cells: applyAllocation(region.geojson, allocation),
-          shade: region.shade,
           summary,
           bbox: snapped,
           center: centre,
@@ -238,8 +232,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
         regions: {},
         currentRegionKey: null,
         cells: null,
-        shade: null,
-        summary: null,
+            summary: null,
         selected: null,
         bbox: null,
         error: null,
@@ -249,15 +242,15 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     selectCell: (selected) => set({ selected }),
 
     run: async () => {
-      const { bbox, budget, weight, civicOnly } = get();
+      const { bbox, budget, civicOnly } = get();
       if (!bbox) return;
       inflight?.abort();
       inflight = new AbortController();
       const signal = inflight.signal;
       const startedAt = performance.now();
-      set({ status: "loading", error: null });
+      set({ status: "loading", phase: "allocate", error: null, startedAt });
       try {
-        // --- region: geometry + shade, fetched once and cached per region ---
+        // --- region: geometry, fetched once and cached per region ---
         const snapped = snapBbox(bbox);
         let key = bboxKey(snapped);
         let region = get().regions[key];
@@ -269,34 +262,43 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
             key = existing[0];
             region = existing[1];
           } else {
+            // The only slow half. Everything else in a run is milliseconds.
+            set({ phase: "region" });
             const res = await fetchRegion(snapped, get().city, signal);
             region = {
               bbox: res.summary.region_bbox as Bbox,
               geojson: res.geojson,
-              shade: res.shade,
-              summary: res.summary,
+                  summary: res.summary,
             };
             set({ regions: pruneRegions({ ...get().regions, [key]: region }) });
           }
         }
         const current = region;
 
-        // --- allocation: budget/weight only, never re-downloads geometry ---
+        // --- allocation: budget only, never re-downloads geometry ---
+        set({ phase: "allocate" });
         const requested = get().city;
-        const { allocation, summary } = await fetchAllocate(current.bbox, requested, budget, weight, civicOnly, signal);
+        const { allocation, summary } = await fetchAllocate(current.bbox, requested, budget, civicOnly, signal);
         if (get().city !== requested) return;
         set({
           cells: applyAllocation(current.geojson, allocation),
-          shade: current.shade,
           summary,
           currentRegionKey: key,
           status: "idle",
+          phase: null,
+          startedAt: null,
           lastRunMs: Math.round(performance.now() - startedAt),
         });
       } catch (err) {
         if (isAbort(err)) return;
         // Drop the bbox: it describes a view we never actually computed.
-        set({ status: "error", error: (err as Error).message ?? String(err), bbox: null });
+        set({
+          status: "error",
+          phase: null,
+          startedAt: null,
+          error: (err as Error).message ?? String(err),
+          bbox: null,
+        });
       }
     },
   };

@@ -21,10 +21,9 @@ function Ramp(props: { label: string; steps: string[]; scale: string; dark: bool
 export function Legend() {
   const dark = useStore(matrixStore, (s) => s.basemap !== "light");
   return (
-    <div class={`absolute right-[356px] bottom-[248px] z-10 rounded-xl px-3 pt-2.5 pb-2 ${panel(dark())}`}>
+    <div class={`absolute bottom-[272px] left-4 z-10 rounded-xl px-3 pt-2.5 pb-2 ${panel(dark())}`}>
       <div class="flex flex-col gap-2">
         <Ramp dark={dark()} label="Yield" steps={RAMP.power.slice(1)} scale="band 1–5" />
-        <Ramp dark={dark()} label="Shade" steps={RAMP.cooling.slice(1)} scale="band 1–5" />
       </div>
       <div class={`mt-2 flex items-center gap-2 border-t pt-2 ${rule(dark())}`}>
         <div class="size-2 rounded-sm" style={{ background: dark() ? "#232323" : "#cfcac2" }} />

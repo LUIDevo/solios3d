@@ -1,32 +1,28 @@
 import { createSignal, onMount } from "solid-js";
 
-// A full sun around the first 'o': the letter is the disc, the rays radiate from it.
-// Rays sit on a 30° step with the two horizontal ones dropped, which is what keeps
-// the burst clear of the 'S' and the 'l' without opening a hole in the wordmark.
-const RAY_STEP_DEG = 30;
+// A rising sun over the first 'o': the letter is the disc, the rays fan out of its
+// top edge. Only the upper arc is drawn, which is what keeps the mark inside the
+// letter's own advance — rays out to the sides forced a gap either side of the 'o'
+// and broke the word into three pieces.
+const RAY_ANGLES = [-45, -22.5, 0, 22.5, 45]; // degrees from vertical
 const RAY_INNER = 0.33; // em, from the centre of the 'o' — a hair outside the glyph
 const RAY_OUTER = 0.45;
 const RAY_WIDTH = 0.042;
 
-const RAYS = (() => {
-  const out: { x1: number; y1: number; x2: number; y2: number }[] = [];
-  for (let deg = 0; deg < 360; deg += RAY_STEP_DEG) {
-    if (deg === 90 || deg === 270) continue; // would run into the neighbouring letters
-    const a = (deg * Math.PI) / 180;
-    const dx = Math.sin(a);
-    const dy = -Math.cos(a);
-    const inner = (RAY_INNER / RAY_OUTER) * 50;
-    out.push({
-      x1: Math.round(dx * inner * 10) / 10,
-      y1: Math.round(dy * inner * 10) / 10,
-      x2: Math.round(dx * 50 * 10) / 10,
-      y2: Math.round(dy * 50 * 10) / 10,
-    });
-  }
-  return out;
-})();
+const RAYS = RAY_ANGLES.map((deg) => {
+  const a = (deg * Math.PI) / 180;
+  const dx = Math.sin(a);
+  const dy = -Math.cos(a);
+  const inner = (RAY_INNER / RAY_OUTER) * 50;
+  return {
+    x1: Math.round(dx * inner * 10) / 10,
+    y1: Math.round(dy * inner * 10) / 10,
+    x2: Math.round(dx * 50 * 10) / 10,
+    y2: Math.round(dy * 50 * 10) / 10,
+  };
+});
 
-/** The rays, centred on the 'o' and drawn in the wordmark's own colour. */
+/** The rays, radiating from the centre of the 'o' in the wordmark's own colour. */
 function SunRays(props: { lit: boolean }) {
   return (
     <svg
@@ -82,7 +78,7 @@ export function Logo(props: { size?: number; tagline?: string }) {
         style={{ "font-size": `${fs}px`, "line-height": "1", "letter-spacing": "-0.02em" }}
       >
         <span class="font-bold text-ink">S</span>
-        <span class="relative mx-[0.19em] inline-block font-bold text-ink">
+        <span class="relative mx-[0.14em] inline-block font-bold text-ink">
           o
           <SunRays lit={lit()} />
         </span>

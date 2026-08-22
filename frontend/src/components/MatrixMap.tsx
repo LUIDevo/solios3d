@@ -32,10 +32,6 @@ const UNSELECTED_SATELLITE = "#b0a99c";
 const INELIGIBLE_SATELLITE = "#978f84";
 const FOCUS_LIGHT = "#1d1c19";         // a hairline ring that survives on a light map
 const FOCUS_DARK = "#f5f4f0";
-const SHADE_DARK = "#0f8a4f";           // deep green shade reads as a cool glow on dark
-const SHADE_LIGHT = "#0f8a4f";          // softer (lower opacity) so it reads as shade on light
-const SHADE_OPACITY_DARK = 0.3;
-const SHADE_OPACITY_LIGHT = 0.18;
 
 /** Per-feature colour, with neutrals chosen to suit the basemap underneath. */
 function extrusionColour(mode: Basemap) {
@@ -49,13 +45,11 @@ function extrusionColour(mode: Basemap) {
     ineligible,
     ["!", ["boolean", ["get", "selected"], false]],
     unselected,
-    ["==", ["get", "channel"], "power"],
-    bandColour("power", ["", "#6b4708", "#9c6a0d", "#c98a15", "#e79f1e", "#f5a623"]),
-    bandColour("cooling", ["", "#12401f", "#1a6b2f", "#248f3f", "#31b34d", "#3ecf5a"]),
+    bandColour(["", "#6b4708", "#9c6a0d", "#c98a15", "#e79f1e", "#f5a623"]),
   ];
 }
 
-const bandColour = (channel: string, ramp: string[]) => [
+const bandColour = (ramp: string[]) => [
   "match",
   ["get", "level"],
   1, ramp[1], 2, ramp[2], 3, ramp[3], 4, ramp[4], 5, ramp[5],
@@ -64,10 +58,6 @@ const bandColour = (channel: string, ramp: string[]) => [
 
 /** Below this the viewport covers more city than the shadow pass can chew. */
 const MIN_COMPUTE_ZOOM = 12;
-/** Above this the translucent shade layer is drawn. The shade is still fetched and
-    cached with every region, so zooming past this threshold shows it instantly —
-    nothing is recomputed, only toggled. */
-const SHADOW_ZOOM = 15;
 
 /** Aerial imagery and elevation, both keyless. Esri serves {z}/{y}/{x}, not {z}/{x}/{y}. */
 const SATELLITE_TILES =
@@ -77,18 +67,32 @@ const TERRAIN_TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{
 const TERRAIN_EXAGGERATION = 1.6;
 /** Pitch pushes getBounds() out to the horizon, so clamp what we ask for. */
 const MAX_HALF_SPAN_M = 5000;
+/** How much wider than the flat-on view the study box may get. A pitched view's far
+ *  half is buildings two pixels tall; a flat ±5 km clamp asked New York for 74,000 of
+ *  them and spent six seconds on the opening frame. */
+const HORIZON_SLACK = 1.25;
 
 /** Is `inner` fully inside `outer`? */
 function covers(outer: Bbox, inner: Bbox): boolean {
   return outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 }
 
-/** The slice of the viewport worth computing, clamped so pitch cannot blow it up. */
+/** The slice of the viewport worth computing, clamped so pitch cannot blow it up.
+ *
+ *  The clamp is derived from what is actually on screen — the ground the same canvas
+ *  would cover lying flat, plus a quarter — rather than a fixed radius, so it tracks
+ *  the zoom instead of asking for ten kilometres of city at every one.
+ */
 function studyBbox(map: MapLibreMap): Bbox {
   const bounds = map.getBounds();
   const centre = map.getCenter();
-  const dLat = MAX_HALF_SPAN_M / 110_574;
-  const dLng = MAX_HALF_SPAN_M / (111_320 * Math.cos((centre.lat * Math.PI) / 180));
+  const el = map.getContainer();
+  const mPerPx =
+    (156_543.03392 * Math.cos((centre.lat * Math.PI) / 180)) / 2 ** map.getZoom();
+  const halfEW = Math.min((el.clientWidth / 2) * mPerPx * HORIZON_SLACK, MAX_HALF_SPAN_M);
+  const halfNS = Math.min((el.clientHeight / 2) * mPerPx * HORIZON_SLACK, MAX_HALF_SPAN_M);
+  const dLat = halfNS / 110_574;
+  const dLng = halfEW / (111_320 * Math.cos((centre.lat * Math.PI) / 180));
   return [
     Math.max(bounds.getWest(), centre.lng - dLng),
     Math.max(bounds.getSouth(), centre.lat - dLat),
@@ -109,8 +113,6 @@ function applyBasemap(m: MapLibreMap, mode: Basemap) {
   m.setPaintProperty("cells-extrusion", "fill-extrusion-color", extrusionColour(mode) as never);
   m.setPaintProperty("cells-extrusion", "fill-extrusion-opacity", satellite ? 0.92 : 1);
   m.setPaintProperty("cells-focus", "line-color", light ? FOCUS_LIGHT : FOCUS_DARK);
-  m.setPaintProperty("shade-fill", "fill-color", light ? SHADE_LIGHT : SHADE_DARK);
-  m.setPaintProperty("shade-fill", "fill-opacity", light ? SHADE_OPACITY_LIGHT : SHADE_OPACITY_DARK);
 }
 
 /** Add every custom source and layer. Idempotent so it can run on the initial style
@@ -137,7 +139,7 @@ function mountLayers(m: MapLibreMap) {
       attribution: "Elevation: Mapzen / AWS Terrain Tiles",
     });
   }
-  // Added first so the imagery sits under the shade and the buildings, and over the
+  // Added first so the imagery sits under the buildings, and over the
   // vector basemap it replaces.
   if (!m.getLayer("satellite-tiles")) {
     m.addLayer({
@@ -149,17 +151,6 @@ function mountLayers(m: MapLibreMap) {
     });
   }
   if (!m.getSource("cells")) m.addSource("cells", { type: "geojson", data: EMPTY });
-  if (!m.getSource("shade")) m.addSource("shade", { type: "geojson", data: EMPTY });
-
-  // Ground shadows first, so the buildings stand on top of them.
-  if (!m.getLayer("shade-fill")) {
-    m.addLayer({
-      id: "shade-fill",
-      type: "fill",
-      source: "shade",
-      paint: { "fill-color": SHADE_DARK, "fill-opacity": SHADE_OPACITY_DARK },
-    });
-  }
   if (!m.getLayer("cells-extrusion")) {
     m.addLayer({
       id: "cells-extrusion",
@@ -190,9 +181,6 @@ function mountLayers(m: MapLibreMap) {
   // data, the theme, and the focus ring after every mount.
   applyBasemap(m, state.basemap);
   (m.getSource("cells") as GeoJSONSource | undefined)?.setData(state.cells ?? EMPTY);
-  (m.getSource("shade") as GeoJSONSource | undefined)?.setData(
-    state.showShadows ? (state.shade ?? EMPTY) : EMPTY,
-  );
   m.setFilter("cells-focus", ["==", ["get", "id"], state.selected?.id ?? "__none__"]);
 }
 
@@ -204,15 +192,27 @@ export function MatrixMap() {
   let currentVectorStyle = VECTOR_STYLE.dark;
 
   const cells = useStore(matrixStore, (s) => s.cells);
-  const shade = useStore(matrixStore, (s) => s.shade);
   const basemap = useStore(matrixStore, (s) => s.basemap);
   const city = useStore(matrixStore, (s) => s.city);
   const centre = useStore(matrixStore, (s) => s.center);
-  const showShadows = useStore(matrixStore, (s) => s.showShadows);
   const selected = useStore(matrixStore, (s) => s.selected);
   const status = useStore(matrixStore, (s) => s.status);
   const error = useStore(matrixStore, (s) => s.error);
   const tooLarge = useStore(matrixStore, (s) => s.tooLarge);
+  const phase = useStore(matrixStore, (s) => s.phase);
+  const startedAt = useStore(matrixStore, (s) => s.startedAt);
+
+  // A wide cold view is a few seconds of real work. Without a number on it there is
+  // no way to tell a slow request from a hung one, which is the whole complaint.
+  const [now, setNow] = createSignal(performance.now());
+  const timer = setInterval(() => setNow(performance.now()), 100);
+  onCleanup(() => clearInterval(timer));
+  const elapsed = () => {
+    const from = startedAt();
+    if (from === null) return "";
+    const secs = (now() - from) / 1000;
+    return secs < 0.4 ? "" : ` · ${secs.toFixed(1)} s`;
+  };
 
   // The very first sync asks for exactly the box the welcome screen prefetched, so
   // arriving from it costs no request at all. After that the viewport rules.
@@ -239,7 +239,6 @@ export function MatrixMap() {
     }
     matrix.setBbox(bbox);
   };
-  const syncShadows = (m: MapLibreMap) => matrix.setShowShadows(m.getZoom() >= SHADOW_ZOOM);
 
   onMount(() => {
     // Read the centre fresh rather than the module-load snapshot, so the map opens
@@ -274,7 +273,6 @@ export function MatrixMap() {
       instance.getCanvas().style.cursor = "";
     });
 
-    instance.on("zoom", () => syncShadows(instance));
     // "idle" rather than "moveend": tiles for the new view have finished parsing by
     // then, so querySourceFeatures actually has something to return.
     instance.on("idle", () => syncViewport(instance));
@@ -285,7 +283,6 @@ export function MatrixMap() {
     }
     setMap(instance);
     syncViewport(instance);
-    syncShadows(instance);
 
     void matrix.loadCities();
 
@@ -302,11 +299,7 @@ export function MatrixMap() {
     // re-runs when the data changes — which is why switching city left the map empty
     // while the store held the new city's buildings.
     const cellData = cells() ?? EMPTY;
-    // The shade is cached with the region; zooming out just stops drawing it. Zooming
-    // back in re-draws it from that cache with no fetch or recompute.
-    const shadeData = showShadows() ? (shade() ?? EMPTY) : EMPTY;
     (instance.getSource("cells") as GeoJSONSource | undefined)?.setData(cellData);
-    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(shadeData);
   });
 
   createEffect(() => {
@@ -372,14 +365,15 @@ export function MatrixMap() {
             <span
               class="size-[7px] rounded-full"
               classList={{
-                "bg-solar": status() === "loading",
+                "bg-solar": status() === "loading" || status() === "error",
                 "bg-dark-muted": tooLarge() && status() !== "loading" && dark(),
                 "bg-ink-50": tooLarge() && status() !== "loading" && !dark(),
-                "bg-cooling": !tooLarge() && status() === "error",
               }}
             />
             {status() === "loading"
-              ? "Computing shadows for this view"
+              ? phase() === "region"
+                ? `Loading buildings for this view${elapsed()}`
+                : `Allocating the budget${elapsed()}`
               : tooLarge()
                 ? "Zoom in to compute this view"
                 : error()}

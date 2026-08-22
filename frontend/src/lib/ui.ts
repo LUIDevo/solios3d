@@ -15,10 +15,7 @@ export const rule = (dark: boolean): string => (dark ? "border-arc-edge" : "bord
 
 export const inset = (dark: boolean): string => (dark ? "bg-arc-line" : "bg-lite-line");
 
-/** Data hues. Power reads warm, shade reads green, and both are legible on either
- *  ground — the dark values would wash out on white, so they are paired. */
+/** The one data hue: yield reads warm, and the dark value would wash out on white,
+ *  so the two grounds get their own. */
 export const POWER = (dark: boolean): string =>
   dark ? "var(--color-arc-orange)" : "var(--color-lite-orange)";
-
-export const SHADE = (dark: boolean): string =>
-  dark ? "var(--color-arc-green)" : "var(--color-lite-green)";

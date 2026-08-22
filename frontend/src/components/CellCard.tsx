@@ -66,7 +66,6 @@ export function CellCard() {
             <Row label="Roof in shadow" value={`${c().roof_shaded_pct} %`} />
             <Row label="Capacity" value={`${group(c().capacity_kwp)} kWp`} />
             <Row label="Annual yield" value={`${group(c().yield_mwh)} MWh`} dot="#dea645" />
-            <Row label="Heat relief" value={`${c().cooling_c.toFixed(2)} °C`} dot="#007e4b" />
             <div class={`mt-[5px] flex h-7 items-center justify-between border-t pt-1.5 ${rule(dark())}`}>
               <span class="text-[12.5px] opacity-70">Capital</span>
               <span class="font-mono text-[12.5px] font-medium tracking-[-0.02em] ">

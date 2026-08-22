@@ -1,16 +1,14 @@
-"""Matrix mode: per-building solar and shade model over real OSM footprints.
+"""Matrix mode: per-building solar yield over real OSM footprints.
 
-Heights are read from OSM (`building:levels` plus `roof:levels`) and drive both
-halves of the model, not just the extrusion:
+Heights are read from OSM (`building:levels` plus `roof:levels`) and drive the model,
+not just the extrusion: a roof loses output to the shadows of its taller neighbours,
+computed at three hours of the day from the height difference between them.
 
-  * cooling  — each building's shadow is swept geometrically from its real height
-               at a design hour and intersected with the street space it falls on.
-  * yield    — a roof loses output to the shadows of taller neighbours, computed
-               at three hours from the height difference between them.
+The allocator is a greedy 0/1 knapsack over annual yield per euro, restricted to the
+public estate — the roofs a city can actually decide to cover.
 
-What is still coarse: a flat specific-yield figure stands in for an irradiance
-model, roof pitch and orientation are ignored, and shadows from one building onto
-another's street shade are attributed to both.
+What is still coarse: a flat specific-yield figure stands in for an irradiance model,
+roof pitch and orientation are ignored, and the money is order-of-magnitude.
 """
 
 from __future__ import annotations
@@ -59,11 +57,6 @@ SPECIFIC_YIELD_KWH_KWP = _settings.specific_yield
 CAPEX_EUR_PER_KWP = 1400.0       # large roof; small roofs cost more, see below
 SMALL_ROOF_COST_PREMIUM = 0.35
 MIN_ROOF_AREA_M2 = 60.0          # below this a rooftop array is not worth mobilising
-MAX_COOLING_C = 0.45             # legacy scale, for extracts without walkway data
-# Pedestrian heat relief at the 95th-percentile shader. Street-level shading studies
-# put mid-afternoon relief from built shade in the region of a degree; this is the
-# scale factor that turns weighted shade-hours into something a planner can read.
-HEAT_RELIEF_MAX_C = 1.2
 SHADOW_BAND_M = 8.0              # width of the height bands the shading pass batches
 MAX_SHADOW_BANDS = 24
 MIN_SHADOW_REACH_M = 2.0         # ignore casters barely taller than the roof below
@@ -179,18 +172,16 @@ def _potential_rank(values: np.ndarray) -> np.ndarray:
     return ranks / max(len(values) - 1, 1)
 
 
-def _draw_mask(yield_mwh: np.ndarray, street_shade_m2: np.ndarray) -> np.ndarray:
-    """Indices worth drawing: everything, or the best candidates on either objective.
+def _draw_mask(yield_mwh: np.ndarray) -> np.ndarray:
+    """Which buildings get geometry, when the view holds more than DRAW_LIMIT.
 
-    The ranking deliberately ignores budget and weight. The frontend caches region
-    geometry and re-colours it locally when the sliders move, so what is drawn has to
-    stay the same as they move or that cache would be invalidated on every drag.
+    The ranking deliberately ignores the budget. The frontend caches region geometry
+    and re-colours it locally when the budget moves, so what is drawn has to stay put
+    as it moves.
     """
-    n = len(yield_mwh)
-    if n <= DRAW_LIMIT:
-        return np.arange(n)
-    potential = np.maximum(_potential_rank(yield_mwh), _potential_rank(street_shade_m2))
-    return np.sort(np.argsort(-potential)[:DRAW_LIMIT])
+    if len(yield_mwh) <= DRAW_LIMIT:
+        return np.arange(len(yield_mwh))
+    return np.argsort(-_potential_rank(yield_mwh))[:DRAW_LIMIT]
 
 
 def _quantise(values: np.ndarray) -> np.ndarray:
@@ -201,22 +192,6 @@ def _quantise(values: np.ndarray) -> np.ndarray:
     edges = np.quantile(values[positive], np.linspace(0, 1, LEVELS + 1)[1:-1])
     out[positive] = np.searchsorted(edges, values[positive], side="right") + 1
     return out
-
-
-def _heat_relief(shade: np.ndarray) -> np.ndarray:
-    """Pedestrian heat relief in °C, from weighted walkway shade-hours.
-
-    Scaled on the 95th percentile rather than the maximum: one freak shader would
-    otherwise flatten every other building to nearly nothing.
-    """
-    top = float(shade.max()) if shade.size else 0.0
-    if top <= 0:
-        return np.zeros_like(shade, dtype=float)
-    # Square root rather than a linear ramp with a clip. Shade-hours are heavy-tailed,
-    # and the funded set is by definition drawn from the tail, so a clipped linear
-    # scale pinned every funded roof to the same number and the column read as a
-    # constant. The compression keeps them apart across the whole range.
-    return HEAT_RELIEF_MAX_C * np.sqrt(np.clip(shade / top, 0.0, 1.0))
 
 
 def _share(values: np.ndarray) -> np.ndarray:
@@ -262,6 +237,20 @@ def _shrink_bbox(bbox: tuple[float, float, float, float], metres: float) -> tupl
     )
 
 
+def _clip_bbox(
+    bbox: tuple[float, float, float, float], bounds: tuple[float, float, float, float]
+) -> tuple[float, float, float, float]:
+    """`bbox` trimmed to `bounds`. Only ever shrinks, so it stays a cache-key function."""
+    return (
+        max(bbox[0], bounds[0]), max(bbox[1], bounds[1]),
+        min(bbox[2], bounds[2]), min(bbox[3], bounds[3]),
+    )
+
+
+def _overlaps(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 def _covers(outer: tuple[float, float, float, float], inner: tuple[float, float, float, float]) -> bool:
     return (
         outer[0] <= inner[0] and outer[1] <= inner[1]
@@ -284,11 +273,18 @@ def get_region(bbox: tuple[float, float, float, float], city_id: str | None = No
     global _active_key
     bbox = tuple(bbox)
     city = get_city(city_id)
+    request = _snap_bbox(bbox)
     with _lock:
         key, region = None, None
         for k in reversed(list(_cache.keys())):
-            if _cache[k].get("city") == city["id"] and _covers(_cache[k]["bbox"], bbox):
-                key, region = k, _cache[k]
+            held = _cache[k]
+            if held.get("city") != city["id"]:
+                continue
+            # Either the region contains the view, or it is the region this very view
+            # produced. A region trimmed to the study area is smaller than the view
+            # that asked for it, so without the second test every request rebuilt it.
+            if _covers(held["bbox"], bbox) or held.get("request") == request:
+                key, region = k, held
                 break
         if region is not None:
             _cache.move_to_end(key)
@@ -298,9 +294,22 @@ def get_region(bbox: tuple[float, float, float, float], city_id: str | None = No
 
     region_bbox = _snap_bbox(_pad_bbox(bbox, REGION_PAD_M))
 
-    # Will this be served by the precomputed file, or computed live?
+    # Will this be served by the precomputed file, or computed live? The precomputed
+    # file covers a study area, not the whole metro.
     fast = Path(city["extract"])
-    if not (fast.exists() and _covers(_extract_bounds(str(fast)), region_bbox)):
+    outside = False
+    if fast.exists() and not _covers(_extract_bounds(str(fast)), region_bbox):
+        study = _extract_bounds(str(fast))
+        if _overlaps(study, bbox):
+            # Serve the part that is modelled, immediately, and say the view runs past
+            # the edge. The alternative — dropping the whole request onto the live
+            # path — cost 13 to 30 seconds whenever a pitched view of Manhattan caught
+            # a corner of New Jersey, to model ground that is not the subject.
+            region_bbox = _clip_bbox(region_bbox, study)
+            outside = not _covers(study, bbox)
+        else:
+            region_bbox = _snap_bbox(_shrink_bbox(region_bbox, LIVE_HALF_M))
+    elif not fast.exists():
         region_bbox = _snap_bbox(_shrink_bbox(region_bbox, LIVE_HALF_M))
 
     local = _read_extract(region_bbox, city)
@@ -312,6 +321,8 @@ def get_region(bbox: tuple[float, float, float, float], city_id: str | None = No
         region = _load_buildings(lat, lng, _settings.max_dist_m, region_bbox)
     region["bbox"] = region_bbox
     region["city"] = city["id"]
+    region["request"] = request
+    region["outside"] = outside
 
     key = (city["id"],) + _region_key(region_bbox)
     with _lock:
@@ -345,20 +356,22 @@ def region_payload(bbox: tuple[float, float, float, float], city_id: str | None 
             round(float(b["shaded_fraction"].mean() * 100), 1) if len(b["eligible"]) else 0.0
         ),
         "region_bbox": [round(v, 6) for v in b["bbox"]],
+        # The view runs past the edge of the modelled study area; what is drawn stops
+        # there. Said out loud rather than left as an invisible line.
+        "outside_study_area": bool(b.get("outside")),
         "sun": b["sun"],
     }
     return {
         "geojson": {
             "type": "FeatureCollection",
-            "features": _build_features(b, None, None, None),
+            "features": _build_features(b, None, None),
         },
-        "shade": _shade_fc(b),
         "summary": summary,
     }
 
 
 def allocate_view(
-    bbox: tuple[float, float, float, float], budget_eur: float, weight: float,
+    bbox: tuple[float, float, float, float], budget_eur: float,
     city_id: str | None = None, civic_only: bool = True,
 ) -> dict[str, Any]:
     """Re-run only the greedy allocation against a cached region.
@@ -368,16 +381,18 @@ def allocate_view(
     into the geometry it already holds.
     """
     region = get_region(bbox, city_id)
-    result = _allocate(region, budget_eur, weight, civic_only)
+    result = _allocate(region, budget_eur, civic_only)
     allocation = {
         f["properties"]["id"]: {
             "selected": f["properties"]["selected"],
-            "channel": f["properties"]["channel"],
             "level": f["properties"]["level"],
         }
         for f in result["geojson"]["features"]
     }
     result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
+    # The frontend shows the allocation's summary, not the region's, so anything the
+    # UI needs has to ride along here too.
+    result["summary"]["outside_study_area"] = bool(region.get("outside"))
     return {"allocation": allocation, "summary": result["summary"]}
 
 
@@ -386,7 +401,6 @@ def build_matrix(
     lng: float,
     dist: int = 900,
     budget_eur: float = 12_400_000.0,
-    weight: float = 0.6,
     bbox: tuple[float, float, float, float] | None = None,
     city_id: str | None = None,
     civic_only: bool = True,
@@ -402,7 +416,7 @@ def build_matrix(
     if bbox is None:
         bbox = _pad_bbox((lng, lat, lng, lat), dist)
     region = get_region(bbox, city_id)
-    result = _allocate(region, budget_eur, weight, civic_only)
+    result = _allocate(region, budget_eur, civic_only)
     result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
     return result
 
@@ -448,6 +462,17 @@ def _read_extract(bbox: tuple[float, float, float, float], city: dict[str, Any] 
         raise GraphError(f"could not read the local extract: {exc}") from exc
 
 
+def _project(gdf, city: dict[str, Any] | None):
+    """Project to the city's own metric CRS.
+
+    OSMnx's project_gdf estimates the UTM zone from the data, and estimating it means
+    unioning every geometry in the view — 2.7 s of a 6.5 s wide request. A city sits
+    in one zone, so the zone is a property of the city, not of the view.
+    """
+    crs = (city or {}).get("crs")
+    return gdf.to_crs(crs) if crs else ox.projection.project_gdf(gdf)
+
+
 def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, Any] | None = None) -> dict[str, Any]:
     gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
     gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
@@ -478,10 +503,12 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
             MIN_HEIGHT_M,
         )
         # A public building's own name beats its address: "Toronto City Hall" is what
-        # someone reading the plan is looking for, "Queen Street West" is not.
+        # someone reading the plan is looking for, "Queen Street West" is not. The last
+        # resort is the OSM id rather than a running count, which changed the same
+        # roof's name whenever the region under the viewport did.
         labels = [
             (public.get(ids[i], ("", ""))[1] or f"{street} {number}".strip()
-             or f"Building {i + 1}")
+             or f"Building #{ids[i]}")
             for i, street, number in zip(rows, frame["street"], frame["housenumber"])
         ]
         return storeys, height, labels
@@ -493,27 +520,20 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
     # projecting matters — projecting and simplifying 74k geometries to then discard
     # most of them was 20 s of a wide view.
     if {"street_shade", "roof_shaded"}.issubset(gdf.columns):
-        # Walkway shade-hours are the objective when the extract carries them: shade
-        # is only worth buying where people actually walk. Older files fall back to
-        # the undifferentiated street-space measure.
-        shade_col = "walk_shade" if "walk_shade" in gdf.columns else "street_shade"
-        street_shade_m2 = gdf[shade_col].to_numpy(dtype=float)
         shaded_fraction = gdf["roof_shaded"].to_numpy(dtype=float)
         area = gdf["roof_area"].to_numpy(dtype=float)
         keep = _draw_mask(
             area * USABLE_ROOF_FRACTION * PANEL_DENSITY_KWP_M2
-            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0,
-            street_shade_m2,
+            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0
         )
         sub = gdf.iloc[keep]
         storeys, height, labels = _heights_and_labels(sub, keep)
-        drawn = ox.projection.project_gdf(sub)
+        drawn = _project(sub, city)
         drawn_geoms = np.array(
             [_largest(g).simplify(0.4, preserve_topology=True) for g in drawn.geometry]
         )
         return _assemble(
             drawn_geoms, height, drawn.crs, lat, lng, labels, storeys,
-            street_shade_m2=street_shade_m2,
             shaded_fraction=shaded_fraction,
             area=area,
             keep=keep,
@@ -526,7 +546,7 @@ def _from_extract(gdf, bbox: tuple[float, float, float, float], city: dict[str, 
     # extract carries self-intersecting footprints; unioning them for the street
     # polygon raises a side-location conflict and takes the whole request down, so
     # repair them here the same way the precompute does.
-    projected = ox.projection.project_gdf(gdf)
+    projected = _project(gdf, city)
     cleaned = [_clean_polygon(g) for g in projected.geometry]
     usable = np.array([g is not None for g in cleaned])
     if not usable.all():
@@ -608,7 +628,7 @@ def _load_buildings(
     ids = [str(i[-1]) if isinstance(i, tuple) else str(i) for i in projected.index]
 
     labels = [(civic_names[i] if civic_kind[i] and civic_names[i]
-               else f"{street} {number}".strip() or f"Building {i + 1}")
+               else f"{street} {number}".strip() or f"Building #{ids[i]}")
               for i, (street, number) in enumerate(zip(names, numbers))]
 
     return _physics(geoms, height, crs, lat, lng, labels=labels, storeys=storeys,
@@ -628,19 +648,6 @@ def _physics(
 ) -> dict[str, Any]:
     """Shadows, yields and costs for a set of projected footprints with real heights."""
     area = shapely.area(geoms)
-
-    # --- cooling: real shadows on the street at the design hour ---------------
-    when = design_moment(COOLING_HOUR, lng)
-    altitude, azimuth = solar_position(lat, lng, when)
-
-    footprint_union = shapely.union_all(geoms)
-    study = box(*shapely.bounds(footprint_union))
-    street = study.difference(footprint_union)
-
-    shadows = _sweep_many(geoms, _shadow_offsets(height, altitude, azimuth))
-    street_shade = shapely.intersection(shadows, street)
-    street_shade_m2 = shapely.area(street_shade)
-
 
     # --- yield: how much of each roof its taller neighbours shade -------------
     # Batched by height band rather than per pair: for each band, project every
@@ -700,9 +707,7 @@ def _physics(
 
     return _assemble(
         geoms, height, crs, lat, lng, labels, storeys,
-        street_shade_m2=street_shade_m2,
         shaded_fraction=shaded_fraction,
-        street_shade=street_shade,
         ids=ids,
         civic_kind=civic_kind,
     )
@@ -716,9 +721,7 @@ def _assemble(
     lng: float,
     labels: list[str] | None,
     storeys: np.ndarray,
-    street_shade_m2: np.ndarray,
     shaded_fraction: np.ndarray,
-    street_shade: np.ndarray | None = None,
     area: np.ndarray | None = None,
     keep: np.ndarray | None = None,
     ids: list[str] | None = None,
@@ -740,8 +743,7 @@ def _assemble(
     if keep is None:
         keep = _draw_mask(
             area * USABLE_ROOF_FRACTION * PANEL_DENSITY_KWP_M2
-            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0,
-            street_shade_m2,
+            * SPECIFIC_YIELD_KWH_KWP * (1.0 - shaded_fraction) / 1000.0
         )
         drawn_geoms = geoms[keep]
         drawn_height = height[keep]
@@ -755,20 +757,6 @@ def _assemble(
         drawn_geoms = geoms
         drawn_height = height
 
-    if street_shade is None:
-        # Geometry for drawing only; the areas behind the numbers were precomputed.
-        # No street clipping and no union: the buildings render on top of this layer,
-        # so anything falling on a footprint is hidden anyway, and unioning several
-        # thousand shadows was three seconds of the request on its own.
-        shade_parts = shapely.difference(
-            _sweep_many(drawn_geoms, _shadow_offsets(drawn_height, altitude, azimuth)),
-            drawn_geoms,
-        )
-    else:
-        shade_parts = shapely.get_parts(
-            shapely.union_all(street_shade[keep]).simplify(0.5)
-        )
-
     usable_area = area * USABLE_ROOF_FRACTION
     capacity_kwp = usable_area * PANEL_DENSITY_KWP_M2
     yield_mwh = capacity_kwp * specific_yield * (1.0 - shaded_fraction) / 1000.0
@@ -778,7 +766,6 @@ def _assemble(
     capital_eur = capacity_kwp * CAPEX_EUR_PER_KWP * (1.0 + SMALL_ROOF_COST_PREMIUM * (1.0 - size))
 
     eligible = area >= MIN_ROOF_AREA_M2
-    cooling_c = _heat_relief(street_shade_m2)
 
     if civic_kind is None:
         civic_kind = np.full(len(area), "", dtype=object)
@@ -790,20 +777,6 @@ def _assemble(
 
     import geopandas as gpd
 
-    shade_wgs = gpd.GeoSeries(shade_parts, crs=crs).to_crs("EPSG:4326")
-
-    def _ring(coords) -> list[list[float]]:
-        return [[round(x, 6), round(y, 6)] for x, y in coords]
-
-    # Unioning and simplifying can yield a GeometryCollection with stray lines; keep
-    # the polygons, and keep their holes — the holes are where buildings stand, and
-    # dropping them would paint shade straight over the roofs.
-    shade_rings = [
-        [_ring(part.exterior.coords), *(_ring(h.coords) for h in part.interiors)]
-        for part in shade_wgs.geometry
-        if part is not None and part.geom_type == "Polygon" and not part.is_empty
-    ]
-
     latlng = gpd.GeoSeries(drawn_geoms, crs=crs).to_crs("EPSG:4326")
     rings = [
         [[round(x, 6), round(y, 6)] for x, y in g.exterior.coords]
@@ -811,11 +784,10 @@ def _assemble(
     ]
 
     if labels is None:
-        labels = [f"Building {i + 1}" for i in range(len(geoms))]
+        labels = [f"Building #{i}" for i in ids]
 
     return {
         "rings": rings,
-        "shade_rings": shade_rings,
         # rings is indexed by position within `keep`; every other array here is
         # indexed by building, because scoring still covers all of them.
         "keep": keep,
@@ -831,8 +803,6 @@ def _assemble(
         "capacity_kwp": capacity_kwp,
         "yield_mwh": yield_mwh,
         "capital_eur": capital_eur,
-        "street_shade_m2": street_shade_m2,
-        "cooling_c": cooling_c,
         "eligible": eligible,
         "sun": {"altitude": round(altitude, 1), "azimuth": round(azimuth, 1), "hour": COOLING_HOUR},
     }
@@ -841,14 +811,13 @@ def _assemble(
 def _build_features(
     b: dict[str, Any],
     selected: np.ndarray | None,
-    channel: np.ndarray | None,
     level: np.ndarray | None,
 ) -> list[dict[str, Any]]:
     """Building GeoJSON features.
 
-    When `selected` is None the allocation fields (selected/channel/level) are
-    omitted entirely — that is the geometry-only region payload the frontend caches
-    and re-colours locally when the budget or weight moves.
+    When `selected` is None the allocation fields are omitted entirely — that is the
+    geometry-only region payload the frontend caches and re-colours locally when the
+    budget moves.
     """
     features = []
     for k, i in enumerate(b["keep"]):
@@ -869,18 +838,10 @@ def _build_features(
             "roof_shaded_pct": round(float(b["shaded_fraction"][i]) * 100),
             "capacity_kwp": round(float(b["capacity_kwp"][i]), 1),
             "yield_mwh": round(float(b["yield_mwh"][i]), 1),
-            "street_shade_m2": round(float(b["street_shade_m2"][i])),
-            "cooling_c": -round(float(b["cooling_c"][i]), 2),
             "capital_eur": round(float(b["capital_eur"][i])),
         }
         if selected is not None:
-            props.update(
-                {
-                    "selected": bool(selected[i]),
-                    "channel": str(channel[i]),
-                    "level": int(level[i]),
-                }
-            )
+            props.update({"selected": bool(selected[i]), "level": int(level[i])})
         features.append(
             {
                 "type": "Feature",
@@ -891,39 +852,17 @@ def _build_features(
     return features
 
 
-def _shade_fc(b: dict[str, Any]) -> dict[str, Any]:
-    """The drawn street-shade layer as a FeatureCollection."""
-    return {
-        "type": "FeatureCollection",
-        "features": [
-            {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": rings}, "properties": {}}
-            for rings in b["shade_rings"]
-        ],
-    }
-
-
-def _allocate(
-    b: dict[str, Any], budget_eur: float, weight: float, civic_only: bool = True
-) -> dict[str, Any]:
+def _allocate(b: dict[str, Any], budget_eur: float, civic_only: bool = True) -> dict[str, Any]:
+    """Greedy 0/1 knapsack over the eligible roofs, by annual yield per euro."""
     # A city can only fund roofs it controls, so by default only public estate is a
     # candidate. Everything else is still scored and drawn — it just cannot be bought.
     eligible = b["eligible"] & b["civic"] if civic_only else b["eligible"]
-    yield_share = _share(np.where(eligible, b["yield_mwh"], 0.0))
-    shade_share = _share(np.where(eligible, b["street_shade_m2"], 0.0))
+    yield_mwh = np.where(eligible, b["yield_mwh"], 0.0)
     capital = b["capital_eur"]
 
-    # Each objective's efficiency per euro, each rescaled to 0..1 before weighting.
-    # Weighting first and dividing after let the cheaper objective win at every
-    # setting: shade per euro simply outscales yield per euro, so a 60/40 slider
-    # still bought almost nothing but shade.
-    def _per_euro(share: np.ndarray) -> np.ndarray:
-        eff = np.divide(share, capital, out=np.zeros_like(share), where=capital > 0)
-        # Rescale on the 95th percentile, not the max: one freak roof would otherwise
-        # set the scale for its whole objective and flatten the other one.
-        top = np.quantile(eff[eff > 0], 0.95) if (eff > 0).any() else 0.0
-        return np.clip(eff / top, 0.0, 1.5) if top > 0 else eff
-
-    value_per_euro = weight * _per_euro(yield_share) + (1 - weight) * _per_euro(shade_share)
+    value_per_euro = np.divide(
+        yield_mwh, capital, out=np.zeros_like(yield_mwh), where=capital > 0
+    )
 
     selected = np.zeros(len(value_per_euro), dtype=bool)
     spent = 0.0
@@ -935,36 +874,30 @@ def _allocate(
         selected[i] = True
         spent += float(capital[i])
 
-    power_led = weight * _per_euro(yield_share) >= (1 - weight) * _per_euro(shade_share)
-    channel = np.where(power_led, "power", "cooling")
-    level = np.where(power_led, _quantise(b["yield_mwh"]), _quantise(b["street_shade_m2"]))
-
-    features = _build_features(b, selected, channel, level)
+    level = _quantise(b["yield_mwh"])
+    features = _build_features(b, selected, level)
 
     picked = selected
     summary = {
         "buildings_total": int(len(selected)),
         "buildings_eligible": int(eligible.sum()),
-        # Public and large enough to be worth mobilising, so it matches what the
-        # region payload reports for the same view.
         "buildings_public": int((b["civic"] & b["eligible"]).sum()),
         "civic_only": bool(civic_only),
         "roofs_selected": int(picked.sum()),
         "capacity_kwp": round(float(b["capacity_kwp"][picked].sum()), 1),
         "yield_gwh": round(float(b["yield_mwh"][picked].sum()) / 1000.0, 2),
-        "street_shade_ha": round(float(b["street_shade_m2"][picked].sum()) / 10_000.0, 2),
-        # Mean over funded roofs, not max: the max saturates at the clip and reads
-        # identically at every weight, which makes the tradeoff invisible.
-        "cooling_c": -round(float(b["cooling_c"][picked].mean()) if picked.any() else 0.0, 2),
-        "walk_shade_m2h": round(float(b["street_shade_m2"][picked].sum())),
-        "mean_roof_shading_pct": round(float(b["shaded_fraction"][picked].mean() * 100) if picked.any() else 0.0),
+        "mean_roof_shading_pct": round(
+            float(b["shaded_fraction"][picked].mean() * 100) if picked.any() else 0.0
+        ),
         "capital_eur": round(float(b["capital_eur"][picked].sum())),
         "budget_eur": round(budget_eur),
-        "budget_used": round(float(b["capital_eur"][picked].sum()) / budget_eur * 100, 1) if budget_eur else 0.0,
+        "budget_used": (
+            round(float(b["capital_eur"][picked].sum()) / budget_eur * 100, 1)
+            if budget_eur else 0.0
+        ),
         "sun": b["sun"],
     }
     return {
         "geojson": {"type": "FeatureCollection", "features": features},
-        "shade": _shade_fc(b),
         "summary": summary,
     }

@@ -59,7 +59,6 @@ def matrix(req: schemas.MatrixRequest) -> schemas.MatrixResponse:
             req.center.lng,
             dist=req.dist,
             budget_eur=req.budget_eur,
-            weight=req.weight,
             bbox=tuple(req.bbox) if req.bbox else None,
             civic_only=req.civic_only,
         )
@@ -70,9 +69,9 @@ def matrix(req: schemas.MatrixRequest) -> schemas.MatrixResponse:
 
 @router.post("/region", response_model=schemas.RegionResponse)
 def region(req: schemas.RegionRequest) -> schemas.RegionResponse:
-    """Building geometry and precomputed shade for a view, cached per region.
+    """Building geometry for a view, cached per region.
 
-    Independent of budget and weight, so the frontend fetches it once and re-colours
+    Independent of the budget, so the frontend fetches it once and re-colours
     locally when the sliders move. The region is pinned in the cache while active.
     """
     try:
@@ -84,15 +83,15 @@ def region(req: schemas.RegionRequest) -> schemas.RegionResponse:
 
 @router.post("/allocate", response_model=schemas.AllocateResponse)
 def allocate(req: schemas.AllocateRequest) -> schemas.AllocateResponse:
-    """Re-run only the budget/weight allocation against a cached region.
+    """Re-run only the budget allocation against a cached region.
 
-    Geometry and shade are untouched, so this is milliseconds and never recomputes
+    Geometry is untouched, so this is milliseconds and never recomputes
     physics. The frontend merges the returned selection into the geometry it already
     holds, so moving a slider does not re-download buildings.
     """
     try:
         result = matrix_service.allocate_view(
-            tuple(req.bbox), req.budget_eur, req.weight, req.city, req.civic_only
+            tuple(req.bbox), req.budget_eur, req.city, req.civic_only
         )
     except graph_service.GraphError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
