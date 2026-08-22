@@ -14,9 +14,9 @@ export default defineConfig({
   build: {
     target: "es2022",
     rollupOptions: {
-      // mapbox-gl is most of the bundle; keep it out of the app chunk.
+      // maplibre-gl is most of the bundle; keep it out of the app chunk.
       output: {
-        manualChunks: (id) => (id.includes("mapbox-gl") ? "mapbox" : undefined),
+        manualChunks: (id) => (id.includes("maplibre-gl") ? "maplibre" : undefined),
       },
     },
   },

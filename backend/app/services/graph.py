@@ -26,6 +26,8 @@ ox.settings.use_cache = True
 ox.settings.cache_folder = str(_settings.cache_dir)
 ox.settings.log_console = False
 
+SELF_POWERED_KPH = {"walk": 4.8, "bike": 15.0}
+
 _cache: OrderedDict[tuple, nx.MultiDiGraph] = OrderedDict()
 _lock = threading.Lock()
 
@@ -95,7 +97,12 @@ def get_graph(lat: float, lng: float, dist: int, network_type: str = "drive") ->
         G = ox.graph.graph_from_point(
             (lat, lng), dist=dist, network_type=network_type, simplify=True
         )
-        G = ox.routing.add_edge_speeds(G)
+        if network_type in SELF_POWERED_KPH:
+            # OSMnx imputes speeds from `maxspeed` tags, which are car speeds even on
+            # footpaths. Pin a constant instead so walk/bike travel times mean something.
+            nx.set_edge_attributes(G, SELF_POWERED_KPH[network_type], "speed_kph")
+        else:
+            G = ox.routing.add_edge_speeds(G)
         G = ox.routing.add_edge_travel_times(G)
     except Exception as exc:  # network down, empty area, Overpass hiccup...
         raise GraphError(f"could not build a {network_type} network here: {exc}") from exc

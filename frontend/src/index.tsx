@@ -1,6 +1,6 @@
 import { render } from "solid-js/web";
 import { App } from "./App";
-import "mapbox-gl/dist/mapbox-gl.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
 
 const root = document.getElementById("root");

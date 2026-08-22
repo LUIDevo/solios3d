@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
-/* Mapbox's default control chrome is light; nudge it toward the dark UI. */
-.mapboxgl-ctrl-group {
+/* MapLibre's default control chrome is light; nudge it toward the dark UI. */
+.maplibregl-ctrl-group {
   background: rgb(15 23 42 / 0.85);
 }
-.mapboxgl-ctrl-group button + button {
+.maplibregl-ctrl-group button + button {
   border-top-color: rgb(255 255 255 / 0.1);
 }
-.mapboxgl-ctrl-attrib {
+.maplibregl-ctrl-attrib {
   font-size: 10px;
 }

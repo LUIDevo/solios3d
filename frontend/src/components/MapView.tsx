@@ -1,20 +1,23 @@
 import type { FeatureCollection } from "geojson";
-import mapboxgl from "mapbox-gl";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import maplibregl from "maplibre-gl";
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { mapActions, mapStore } from "../store/map-store";
 import { useStore } from "../store/solid-zustand";
 
-const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+// OpenFreeMap serves OSM vector tiles with no key, no signup, no quota.
+// Swap for any MapLibre style URL: positron, bright, liberty, fiord.
+const STYLE = import.meta.env.VITE_MAP_STYLE ?? "https://tiles.openfreemap.org/styles/dark";
+
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
-const setData = (map: mapboxgl.Map, id: string, data: GeoJSON.GeoJSON) => {
-  const source = map.getSource(id) as mapboxgl.GeoJSONSource | undefined;
+const setData = (map: maplibregl.Map, id: string, data: GeoJSON.GeoJSON) => {
+  const source = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
   source?.setData(data);
 };
 
 export function MapView() {
   let container!: HTMLDivElement;
-  const [map, setMap] = createSignal<mapboxgl.Map | null>(null);
+  const [map, setMap] = createSignal<maplibregl.Map | null>(null);
 
   const route = useStore(mapStore, (s) => s.route);
   const isochrone = useStore(mapStore, (s) => s.isochrone);
@@ -22,17 +25,14 @@ export function MapView() {
   const marks = useStore(mapStore, (s) => [s.origin, s.dest, s.center] as const);
 
   onMount(() => {
-    if (!TOKEN) return;
-    mapboxgl.accessToken = TOKEN;
-
-    const instance = new mapboxgl.Map({
+    const instance = new maplibregl.Map({
       container,
-      style: "mapbox://styles/mapbox/dark-v11",
+      style: STYLE,
       center: [-73.9857, 40.7484],
       zoom: 13,
     });
 
-    instance.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "bottom-right");
+    instance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
     instance.on("click", (e) => mapActions.pick({ lng: e.lngLat.lng, lat: e.lngLat.lat }));
     instance.getCanvas().style.cursor = "crosshair";
 
@@ -95,7 +95,15 @@ export function MapView() {
         source: "marks",
         paint: {
           "circle-radius": 6,
-          "circle-color": ["match", ["get", "role"], "origin", "#22c55e", "dest", "#ef4444", "#38bdf8"],
+          "circle-color": [
+            "match",
+            ["get", "role"],
+            "origin",
+            "#22c55e",
+            "dest",
+            "#ef4444",
+            "#38bdf8",
+          ],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#0f172a",
         },
@@ -130,21 +138,5 @@ export function MapView() {
     });
   });
 
-  return (
-    <>
-      <div ref={container} class="absolute inset-0" />
-      <Show when={!TOKEN}>
-        <div class="absolute inset-0 grid place-items-center bg-slate-950 p-8 text-center text-slate-300">
-          <div class="max-w-md space-y-2">
-            <p class="text-lg font-medium text-slate-100">No Mapbox token</p>
-            <p class="text-sm">
-              Copy <code class="rounded bg-slate-800 px-1">frontend/.env.example</code> to{" "}
-              <code class="rounded bg-slate-800 px-1">.env</code> and set{" "}
-              <code class="rounded bg-slate-800 px-1">VITE_MAPBOX_TOKEN</code>.
-            </p>
-          </div>
-        </div>
-      </Show>
-    </>
-  );
+  return <div ref={container} class="absolute inset-0" />;
 }
