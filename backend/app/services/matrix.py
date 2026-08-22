@@ -24,13 +24,20 @@ from typing import Any
 import numpy as np
 import osmnx as ox
 import shapely
-from shapely.affinity import translate
+from shapely import STRtree
 from shapely.geometry import box
 
 from app.config import get_settings
 from app.services.graph import GraphError
 
 _settings = get_settings()
+
+# Overpass is a shared public service that limits by IP (its status endpoint reports
+# two slots for us), so never run two downloads at once. Note: do NOT change
+# ox.settings.requests_timeout to bound the hang — the value is interpolated into the
+# Overpass QL query text, which is what the on-disk cache is keyed on, so touching it
+# silently invalidates every cached response.
+_download_lock = threading.Lock()
 
 # --- building geometry -------------------------------------------------------
 STOREY_HEIGHT_M = 3.2
@@ -58,6 +65,10 @@ YIELD_HOURS = (9, 12, 15)
 
 _cache: OrderedDict[tuple, dict] = OrderedDict()
 _lock = threading.Lock()
+# The region currently under the viewport. It is pinned in the cache so a panning
+# session never evicts the very region it is looking at, which would force a cold
+# recompute on the next frame. Refreshed on every hit or load in get_region().
+_active_key: tuple | None = None
 
 
 def _first_number(value: Any, fallback: float) -> float:
@@ -99,24 +110,29 @@ def solar_position(lat: float, lng: float, when: datetime) -> tuple[float, float
     return altitude, azimuth
 
 
-def _shadow_offset(height: float, altitude_deg: float, azimuth_deg: float) -> tuple[float, float]:
-    """Ground offset of the shadow tip, in projected metres (x east, y north)."""
+def _shadow_offsets(heights: np.ndarray, altitude_deg: float, azimuth_deg: float) -> np.ndarray:
+    """Ground offsets of the shadow tips, in projected metres (x east, y north)."""
     if altitude_deg <= 1:
-        return 0.0, 0.0
-    length = height / math.tan(math.radians(altitude_deg))
+        return np.zeros((len(heights), 2))
+    length = heights / math.tan(math.radians(altitude_deg))
     bearing = math.radians(azimuth_deg + 180)  # shadows fall away from the sun
-    return length * math.sin(bearing), length * math.cos(bearing)
+    return np.column_stack([length * math.sin(bearing), length * math.cos(bearing)])
 
 
-def _sweep(geom, dx: float, dy: float):
-    """The ground shadow a footprint sweeps as it is projected away from the sun.
+def _sweep_many(geoms: np.ndarray, offsets: np.ndarray) -> np.ndarray:
+    """Ground shadows swept by an array of footprints, one offset each.
 
-    Taken as the convex hull of the footprint and its translated copy, which is exact
-    for a convex footprint and slightly generous for an L-shaped one.
+    Each is the convex hull of the footprint and its translated copy: exact for a
+    convex footprint, slightly generous for an L-shaped one. Built on shapely's
+    array API rather than a Python loop, which measured 7.4x faster for identical
+    geometry, and this runs on every pan.
     """
-    if dx == 0 and dy == 0:
-        return geom
-    return shapely.convex_hull(shapely.union_all([geom, translate(geom, dx, dy)]))
+    coords, index = shapely.get_coordinates(geoms, return_index=True)
+    moved = coords + offsets[index]
+    both = np.vstack([coords, moved])
+    both_index = np.concatenate([index, index])
+    order = np.argsort(both_index, kind="stable")
+    return shapely.convex_hull(shapely.multipoints(both[order], indices=both_index[order]))
 
 
 def _quantise(values: np.ndarray) -> np.ndarray:
@@ -135,6 +151,7 @@ def _share(values: np.ndarray) -> np.ndarray:
 
 
 BBOX_SNAP_DEG = 0.0015           # ~100 m; panning less than this reuses the cache
+REGION_PAD_M = 200               # loaded area around a requested view
 
 
 def _snap_bbox(bbox: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -148,6 +165,120 @@ def _snap_bbox(bbox: tuple[float, float, float, float]) -> tuple[float, float, f
     )
 
 
+def _pad_bbox(bbox: tuple[float, float, float, float], metres: float) -> tuple[float, float, float, float]:
+    west, south, east, north = bbox
+    d_lat = metres / 110_574
+    d_lng = metres / (111_320 * math.cos(math.radians((south + north) / 2)))
+    return (west - d_lng, south - d_lat, east + d_lng, north + d_lat)
+
+
+def _covers(outer: tuple[float, float, float, float], inner: tuple[float, float, float, float]) -> bool:
+    return (
+        outer[0] <= inner[0] and outer[1] <= inner[1]
+        and outer[2] >= inner[2] and outer[3] >= inner[3]
+    )
+
+
+def _region_key(region_bbox: tuple[float, float, float, float]) -> tuple:
+    return ("region",) + tuple(round(v, 4) for v in region_bbox)
+
+
+def get_region(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+    """The region covering `bbox`, loading a padded region when none is cached.
+
+    Loading — reading the extract, running the physics — is the expensive part and
+    happens at most once per region. Every later view inside that region is a cache
+    lookup, and the region is pinned while it is active so a panning session never
+    evicts the region it is currently rendering.
+    """
+    global _active_key
+    bbox = tuple(bbox)
+    with _lock:
+        key, region = None, None
+        for k in reversed(list(_cache.keys())):
+            if _covers(_cache[k]["bbox"], bbox):
+                key, region = k, _cache[k]
+                break
+        if region is not None:
+            _cache.move_to_end(key)
+            _active_key = key
+    if region is not None:
+        return region
+
+    region_bbox = _snap_bbox(_pad_bbox(bbox, REGION_PAD_M))
+    local = _read_extract(region_bbox)
+    if local is not None:
+        region = _from_extract(local, region_bbox)
+    else:
+        lat = (bbox[1] + bbox[3]) / 2
+        lng = (bbox[0] + bbox[2]) / 2
+        region = _load_buildings(lat, lng, _settings.max_dist_m, region_bbox)
+    region["bbox"] = region_bbox
+
+    key = _region_key(region_bbox)
+    with _lock:
+        _cache[key] = region
+        _active_key = key
+        # Evict the least-recently-used non-active region so the viewport's region
+        # can never be dropped underneath the renderer.
+        while len(_cache) > _settings.graph_cache_size:
+            evict = next((k for k in _cache if k != _active_key), None)
+            if evict is None:
+                break
+            _cache.pop(evict)
+    return region
+
+
+def region_payload(bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+    """Geometry + precomputed shade for a view, served from a cached region.
+
+    Budget and weight do not change any of this, so the frontend caches it once per
+    region and re-colours locally when the sliders move instead of re-downloading
+    every building.
+    """
+    b = get_region(bbox)
+    summary = {
+        "buildings_total": int(len(b["eligible"])),
+        "buildings_eligible": int(b["eligible"].sum()),
+        "mean_roof_shading_pct": (
+            round(float(b["shaded_fraction"].mean() * 100), 1) if len(b["eligible"]) else 0.0
+        ),
+        "region_bbox": [round(v, 6) for v in b["bbox"]],
+        "sun": b["sun"],
+    }
+    return {
+        "geojson": {
+            "type": "FeatureCollection",
+            "features": _build_features(b, None, None, None),
+        },
+        "shade": _shade_fc(b),
+        "summary": summary,
+    }
+
+
+def allocate_view(
+    bbox: tuple[float, float, float, float], budget_eur: float, weight: float
+) -> dict[str, Any]:
+    """Re-run only the greedy allocation against a cached region.
+
+    Geometry and shade are untouched, so this is milliseconds and never recomputes
+    physics. Returns per-building selection keyed by id for the frontend to merge
+    into the geometry it already holds.
+    """
+    region = get_region(bbox)
+    result = _allocate(region, budget_eur, weight)
+    allocation = {
+        f["properties"]["id"]: {
+            "selected": f["properties"]["selected"],
+            "channel": f["properties"]["channel"],
+            "level": f["properties"]["level"],
+        }
+        for f in result["geojson"]["features"]
+    }
+    result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
+    return {"allocation": allocation, "summary": result["summary"]}
+
+
 def build_matrix(
     lat: float,
     lng: float,
@@ -156,34 +287,88 @@ def build_matrix(
     weight: float = 0.6,
     bbox: tuple[float, float, float, float] | None = None,
 ) -> dict[str, Any]:
+    """Single-call convenience serving a fully allocated view (geometry + shade + selection).
+
+    Kept for the original /api/matrix endpoint; the frontend now uses region_payload
+    and allocate_view separately so it can cache the geometry. The unit of work is a
+    region, not a view: one download and one shadow pass, then every view inside it
+    is a cache lookup.
+    """
     dist = min(dist, _settings.max_dist_m)
-    if bbox is not None:
-        bbox = _snap_bbox(bbox)
-        key = ("bbox",) + tuple(round(v, 4) for v in bbox)
-    else:
-        key = ("point", round(lat, 3), round(lng, 3), dist)
-    with _lock:
-        cached = _cache.get(key)
-    if cached is None:
-        cached = _load_buildings(lat, lng, dist, bbox)
-        with _lock:
-            _cache[key] = cached
-            _cache.move_to_end(key)
-            while len(_cache) > _settings.graph_cache_size:
-                _cache.popitem(last=False)
-    return _allocate(cached, budget_eur, weight)
+    if bbox is None:
+        bbox = _pad_bbox((lng, lat, lng, lat), dist)
+    region = get_region(bbox)
+    result = _allocate(region, budget_eur, weight)
+    result["summary"]["region_bbox"] = [round(v, 6) for v in region["bbox"]]
+    return result
+
+
+def _read_extract(bbox: tuple[float, float, float, float]):
+    """Buildings for a view, straight off local disk via the FlatGeobuf index."""
+    import pyogrio
+
+    path = _settings.extract_path
+    if not path.exists():
+        return None
+    try:
+        return pyogrio.read_dataframe(path, bbox=bbox)
+    except Exception as exc:
+        raise GraphError(f"could not read the local extract: {exc}") from exc
+
+
+def _from_extract(gdf, bbox: tuple[float, float, float, float]) -> dict[str, Any]:
+    gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+    gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
+    if gdf.empty:
+        raise GraphError("no mapped buildings in this area")
+    if len(gdf) > _settings.max_buildings:
+        raise GraphError(
+            f"{len(gdf):,} buildings in view, over the {_settings.max_buildings:,} limit. Zoom in."
+        )
+
+    projected = ox.projection.project_gdf(gdf)
+
+    def _largest(g):
+        return max(g.geoms, key=lambda part: part.area) if g.geom_type == "MultiPolygon" else g
+
+    geoms = np.array([_largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
+
+    storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in gdf["levels"]])
+    roof_storeys = np.array([_first_number(v, 0.0) for v in gdf["roof_levels"]])
+    explicit = np.array([_first_number(v, 0.0) for v in gdf["height"]])
+    height = np.maximum(
+        np.where(explicit > 0, explicit,
+                 storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
+        MIN_HEIGHT_M,
+    )
+
+    labels = [
+        (f"{street} {number}".strip() or f"Building {i + 1}")
+        for i, (street, number) in enumerate(zip(gdf["street"], gdf["housenumber"]))
+    ]
+
+    lng, lat = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    # Columns written by scripts/precompute.py: the shadow pass is already done.
+    if {"street_shade", "roof_shaded"}.issubset(gdf.columns):
+        return _assemble(
+            geoms, height, projected.crs, lat, lng, labels, storeys,
+            street_shade_m2=gdf["street_shade"].to_numpy(dtype=float),
+            shaded_fraction=gdf["roof_shaded"].to_numpy(dtype=float),
+        )
+    return _physics(geoms, height, projected.crs, lat, lng, labels=labels, storeys=storeys)
 
 
 def _load_buildings(
     lat: float, lng: float, dist: int, bbox: tuple[float, float, float, float] | None = None
 ) -> dict[str, Any]:
     try:
-        if bbox is not None:
-            gdf = ox.features.features_from_bbox(bbox, tags={"building": True})
-        else:
-            gdf = ox.features.features_from_point((lat, lng), tags={"building": True}, dist=dist)
+        with _download_lock:
+            if bbox is not None:
+                gdf = ox.features.features_from_bbox(bbox, tags={"building": True})
+            else:
+                gdf = ox.features.features_from_point((lat, lng), tags={"building": True}, dist=dist)
     except Exception as exc:
-        raise GraphError(f"could not load buildings here: {exc}") from exc
+        raise GraphError(f"could not reach OpenStreetMap for this area: {exc}") from exc
 
     gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])]
     if gdf.empty:
@@ -220,8 +405,27 @@ def _load_buildings(
     )
     height = np.maximum(height, MIN_HEIGHT_M)
 
+    names = [str(n) if isinstance(n, str) else ""
+             for n in projected.get("addr:street", [""] * len(projected))]
+    numbers = [str(n) if isinstance(n, str) else ""
+               for n in projected.get("addr:housenumber", [""] * len(projected))]
+    labels = [(f"{street} {number}".strip() or f"Building {i + 1}")
+              for i, (street, number) in enumerate(zip(names, numbers))]
+
+    return _physics(geoms, height, crs, lat, lng, labels=labels, storeys=storeys)
+
+
+def _physics(
+    geoms: np.ndarray,
+    height: np.ndarray,
+    crs: Any,
+    lat: float,
+    lng: float,
+    labels: list[str] | None,
+    storeys: np.ndarray,
+) -> dict[str, Any]:
+    """Shadows, yields and costs for a set of projected footprints with real heights."""
     area = shapely.area(geoms)
-    perimeter = shapely.length(geoms)
 
     # --- cooling: real shadows on the street at the design hour ---------------
     when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
@@ -231,9 +435,10 @@ def _load_buildings(
     study = box(*shapely.bounds(footprint_union))
     street = study.difference(footprint_union)
 
-    shadows = np.array([_sweep(g, *_shadow_offset(h, altitude, azimuth))
-                        for g, h in zip(geoms, height)], dtype=object)
-    street_shade_m2 = shapely.area(shapely.intersection(shadows, street))
+    shadows = _sweep_many(geoms, _shadow_offsets(height, altitude, azimuth))
+    street_shade = shapely.intersection(shadows, street)
+    street_shade_m2 = shapely.area(street_shade)
+
 
     # --- yield: how much of each roof its taller neighbours shade -------------
     # Batched by height band rather than per pair: for each band, project every
@@ -265,17 +470,69 @@ def _load_buildings(
                 continue
             # A sweep contains the footprint it started from, so a caster would
             # otherwise shade its own roof. Drop each caster's own footprint.
-            shadow = shapely.union_all([
-                shapely.difference(
-                    _sweep(geoms[j], *_shadow_offset(float(height[j] - roof_level), alt, az)),
-                    geoms[j],
-                )
-                for j in casters
-            ])
-            covered = shapely.area(shapely.intersection(geoms[members], shadow))
-            shaded_fraction[members] += (
-                np.minimum(1.0, covered / np.maximum(area[members], 1e-9)) / len(YIELD_HOURS)
+            cast_geoms = geoms[casters]
+            sweeps = shapely.difference(
+                _sweep_many(cast_geoms, _shadow_offsets(height[casters] - roof_level, alt, az)),
+                cast_geoms,
             )
+            # Union only the handful of shadows that actually touch each roof. One
+            # union of every shadow in the band was 3.9x slower for identical numbers.
+            tree = STRtree(sweeps)
+            targets, casts = tree.query(geoms[members], predicate="intersects")
+            if targets.size == 0:
+                continue
+            order = np.argsort(targets, kind="stable")
+            targets, casts = targets[order], casts[order]
+            edges = np.searchsorted(targets, np.arange(len(members) + 1))
+            for k in range(len(members)):
+                lo, hi = edges[k], edges[k + 1]
+                if lo == hi:
+                    continue
+                roof = geoms[members[k]]
+                covered = shapely.area(
+                    shapely.intersection(roof, shapely.union_all(sweeps[casts[lo:hi]]))
+                )
+                shaded_fraction[members[k]] += (
+                    min(1.0, covered / max(area[members[k]], 1e-9)) / len(YIELD_HOURS)
+                )
+
+    return _assemble(
+        geoms, height, crs, lat, lng, labels, storeys,
+        street_shade_m2=street_shade_m2,
+        shaded_fraction=shaded_fraction,
+        street_shade=street_shade,
+    )
+
+
+def _assemble(
+    geoms: np.ndarray,
+    height: np.ndarray,
+    crs: Any,
+    lat: float,
+    lng: float,
+    labels: list[str] | None,
+    storeys: np.ndarray,
+    street_shade_m2: np.ndarray,
+    shaded_fraction: np.ndarray,
+    street_shade: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Economics and display geometry, given the shadow numbers from either source."""
+    area = shapely.area(geoms)
+    perimeter = shapely.length(geoms)
+
+    when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
+    altitude, azimuth = solar_position(lat, lng, when)
+
+    if street_shade is None:
+        # Geometry for drawing only; the areas behind the numbers were precomputed.
+        # No street clipping and no union: the buildings render on top of this layer,
+        # so anything falling on a footprint is hidden anyway, and unioning several
+        # thousand shadows was three seconds of the request on its own.
+        shade_parts = shapely.difference(
+            _sweep_many(geoms, _shadow_offsets(height, altitude, azimuth)), geoms
+        )
+    else:
+        shade_parts = shapely.get_parts(shapely.union_all(street_shade).simplify(0.5))
 
     usable_area = area * USABLE_ROOF_FRACTION
     capacity_kwp = usable_area * PANEL_DENSITY_KWP_M2
@@ -291,27 +548,32 @@ def _load_buildings(
 
     import geopandas as gpd
 
+    shade_wgs = gpd.GeoSeries(shade_parts, crs=crs).to_crs("EPSG:4326")
+
+    def _ring(coords) -> list[list[float]]:
+        return [[round(x, 6), round(y, 6)] for x, y in coords]
+
+    # Unioning and simplifying can yield a GeometryCollection with stray lines; keep
+    # the polygons, and keep their holes — the holes are where buildings stand, and
+    # dropping them would paint shade straight over the roofs.
+    shade_rings = [
+        [_ring(part.exterior.coords), *(_ring(h.coords) for h in part.interiors)]
+        for part in shade_wgs.geometry
+        if part is not None and part.geom_type == "Polygon" and not part.is_empty
+    ]
+
     latlng = gpd.GeoSeries(geoms, crs=crs).to_crs("EPSG:4326")
     rings = [
         [[round(x, 6), round(y, 6)] for x, y in g.exterior.coords]
         for g in latlng.geometry
     ]
 
-    names = [
-        str(n) if isinstance(n, str) else ""
-        for n in projected.get("addr:street", [""] * len(projected))
-    ]
-    numbers = [
-        str(n) if isinstance(n, str) else ""
-        for n in projected.get("addr:housenumber", [""] * len(projected))
-    ]
-    labels = [
-        (f"{s} {h}".strip() if s or h else f"Building {i + 1}")
-        for i, (s, h) in enumerate(zip(names, numbers))
-    ]
+    if labels is None:
+        labels = [f"Building {i + 1}" for i in range(len(geoms))]
 
     return {
         "rings": rings,
+        "shade_rings": shade_rings,
         "labels": labels,
         "height": height,
         "area": area,
@@ -325,6 +587,62 @@ def _load_buildings(
         "cooling_c": cooling_c,
         "eligible": eligible,
         "sun": {"altitude": round(altitude, 1), "azimuth": round(azimuth, 1), "hour": COOLING_HOUR},
+    }
+
+
+def _build_features(
+    b: dict[str, Any],
+    selected: np.ndarray | None,
+    channel: np.ndarray | None,
+    level: np.ndarray | None,
+) -> list[dict[str, Any]]:
+    """Building GeoJSON features.
+
+    When `selected` is None the allocation fields (selected/channel/level) are
+    omitted entirely — that is the geometry-only region payload the frontend caches
+    and re-colours locally when the budget or weight moves.
+    """
+    features = []
+    for i, ring in enumerate(b["rings"]):
+        props = {
+            "id": b["labels"][i],
+            "height_m": round(float(b["height"][i]), 1),
+            "storeys": int(b["storeys"][i]),
+            "roof_area_m2": round(float(b["area"][i])),
+            "eligible": bool(b["eligible"][i]),
+            "roof_shaded_pct": round(float(b["shaded_fraction"][i]) * 100),
+            "capacity_kwp": round(float(b["capacity_kwp"][i]), 1),
+            "yield_mwh": round(float(b["yield_mwh"][i]), 1),
+            "street_shade_m2": round(float(b["street_shade_m2"][i])),
+            "cooling_c": -round(float(b["cooling_c"][i]), 2),
+            "capital_eur": round(float(b["capital_eur"][i])),
+        }
+        if selected is not None:
+            props.update(
+                {
+                    "selected": bool(selected[i]),
+                    "channel": str(channel[i]),
+                    "level": int(level[i]),
+                }
+            )
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+                "properties": props,
+            }
+        )
+    return features
+
+
+def _shade_fc(b: dict[str, Any]) -> dict[str, Any]:
+    """The drawn street-shade layer as a FeatureCollection."""
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": rings}, "properties": {}}
+            for rings in b["shade_rings"]
+        ],
     }
 
 
@@ -361,28 +679,7 @@ def _allocate(b: dict[str, Any], budget_eur: float, weight: float) -> dict[str, 
     channel = np.where(power_led, "power", "cooling")
     level = np.where(power_led, _quantise(b["yield_mwh"]), _quantise(b["street_shade_m2"]))
 
-    features = []
-    for i, ring in enumerate(b["rings"]):
-        features.append({
-            "type": "Feature",
-            "geometry": {"type": "Polygon", "coordinates": [ring]},
-            "properties": {
-                "id": b["labels"][i],
-                "height_m": round(float(b["height"][i]), 1),
-                "storeys": int(b["storeys"][i]),
-                "roof_area_m2": round(float(b["area"][i])),
-                "channel": str(channel[i]),
-                "level": int(level[i]),
-                "selected": bool(selected[i]),
-                "eligible": bool(eligible[i]),
-                "roof_shaded_pct": round(float(b["shaded_fraction"][i]) * 100),
-                "capacity_kwp": round(float(b["capacity_kwp"][i]), 1),
-                "yield_mwh": round(float(b["yield_mwh"][i]), 1),
-                "street_shade_m2": round(float(b["street_shade_m2"][i])),
-                "cooling_c": -round(float(b["cooling_c"][i]), 2),
-                "capital_eur": round(float(b["capital_eur"][i])),
-            },
-        })
+    features = _build_features(b, selected, channel, level)
 
     picked = selected
     summary = {
@@ -399,4 +696,8 @@ def _allocate(b: dict[str, Any], budget_eur: float, weight: float) -> dict[str, 
         "budget_used": round(float(b["capital_eur"][picked].sum()) / budget_eur * 100, 1) if budget_eur else 0.0,
         "sun": b["sun"],
     }
-    return {"geojson": {"type": "FeatureCollection", "features": features}, "summary": summary}
+    return {
+        "geojson": {"type": "FeatureCollection", "features": features},
+        "shade": _shade_fc(b),
+        "summary": summary,
+    }

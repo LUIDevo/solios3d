@@ -11,10 +11,16 @@ class Settings(BaseSettings):
     cache_dir: Path = Path(".cache/osmnx")
     # Guardrail: OSM downloads grow ~quadratically with radius.
     max_dist_m: int = 5000
-    # Number of street networks held in memory at once.
-    graph_cache_size: int = 8
-    # Above this the shadow pass takes long enough that refusing is kinder.
-    max_buildings: int = 6000
+    # Number of regions held in memory at once. Regions are pinned while they are
+    # under the viewport, so a panning session never evicts what it is looking at;
+    # this is the budget for all the *other* regions it has visited recently.
+    graph_cache_size: int = 24
+    # A safety valve for absurd viewports, not a routine refusal: with the physics
+    # precomputed, 15k costs about 6 s and a normal view is a third of that.
+    max_buildings: int = 15000
+    # Local OSM extract built by scripts/build_buildings.py. When present nothing is
+    # fetched from a remote API; when absent the code falls back to Overpass.
+    extract_path: Path = Path("data/buildings-solar.fgb")
 
 
 @lru_cache

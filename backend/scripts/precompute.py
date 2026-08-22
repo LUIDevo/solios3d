@@ -1,0 +1,155 @@
+"""Precompute the shadow physics for every building in the extract.
+
+Shadows depend only on geometry, height and the sun, so none of it changes when a
+budget or a weight changes. Doing it here turns a cold view from ten seconds of
+shapely into a bounding-box read.
+
+    python scripts/precompute.py data/buildings.fgb data/buildings-solar.fgb
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pyogrio
+import shapely
+from shapely import STRtree
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.services.matrix import (  # noqa: E402
+    DEFAULT_STOREYS,
+    MIN_HEIGHT_M,
+    ROOF_STOREY_HEIGHT_M,
+    SHADOW_BAND_M,
+    STOREY_HEIGHT_M,
+    YIELD_HOURS,
+    COOLING_HOUR,
+    DESIGN_DATE,
+    MIN_SHADOW_REACH_M,
+    _first_number,
+    _shadow_offsets,
+    _sweep_many,
+    solar_position,
+)
+
+CHUNK_M = 1500      # tile size for the batch pass
+HALO_M = 250        # neighbours outside the tile that can still cast onto it
+
+
+def physics_for_chunk(geoms, height, area, lat, lng):
+    """Street shade and roof shading for one chunk, casters included."""
+    when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
+    altitude, azimuth = solar_position(lat, lng, when)
+
+    footprints = shapely.union_all(geoms)
+    street = shapely.box(*shapely.bounds(footprints)).difference(footprints)
+    shadows = _sweep_many(geoms, _shadow_offsets(height, altitude, azimuth))
+    street_shade = shapely.area(shapely.intersection(shadows, street))
+
+    floor = float(height.min())
+    span = max(height.max() - floor, 0.1)
+    bands = max(1, min(24, math.ceil(span / SHADOW_BAND_M)))
+    width = span / bands
+    band_of = np.clip(((height - floor) / width).astype(int), 0, bands - 1)
+
+    shaded = np.zeros(len(geoms))
+    for hour in YIELD_HOURS:
+        alt, az = solar_position(lat, lng, datetime(*DESIGN_DATE, hour, tzinfo=timezone.utc))
+        if alt <= 3:
+            continue
+        for band in range(bands):
+            members = np.flatnonzero(band_of == band)
+            if members.size == 0:
+                continue
+            level = float(height[members].mean())
+            reach = (height - level) / math.tan(math.radians(alt))
+            casters = np.flatnonzero(reach >= MIN_SHADOW_REACH_M)
+            if casters.size == 0:
+                continue
+            cast_geoms = geoms[casters]
+            sweeps = shapely.difference(
+                _sweep_many(cast_geoms, _shadow_offsets(height[casters] - level, alt, az)),
+                cast_geoms,
+            )
+            tree = STRtree(sweeps)
+            targets, hits = tree.query(geoms[members], predicate="intersects")
+            if targets.size == 0:
+                continue
+            order = np.argsort(targets, kind="stable")
+            targets, hits = targets[order], hits[order]
+            edges = np.searchsorted(targets, np.arange(len(members) + 1))
+            for k in range(len(members)):
+                lo, hi = edges[k], edges[k + 1]
+                if lo == hi:
+                    continue
+                covered = shapely.area(
+                    shapely.intersection(geoms[members[k]], shapely.union_all(sweeps[hits[lo:hi]]))
+                )
+                shaded[members[k]] += min(1.0, covered / max(area[members[k]], 1e-9)) / len(YIELD_HOURS)
+    return street_shade, shaded
+
+
+def main(src: str, out: str) -> None:
+    started = time.perf_counter()
+    gdf = pyogrio.read_dataframe(src)
+    gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty]
+    gdf = gdf[gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].reset_index(drop=True)
+    print(f"{len(gdf):,} buildings", flush=True)
+
+    projected = gdf.to_crs(gdf.estimate_utm_crs())
+
+    def largest(g):
+        return max(g.geoms, key=lambda p: p.area) if g.geom_type == "MultiPolygon" else g
+
+    geoms = np.array([largest(g).simplify(0.4, preserve_topology=True) for g in projected.geometry])
+    storeys = np.array([_first_number(v, DEFAULT_STOREYS) for v in gdf["levels"]])
+    roof_storeys = np.array([_first_number(v, 0.0) for v in gdf["roof_levels"]])
+    explicit = np.array([_first_number(v, 0.0) for v in gdf["height"]])
+    height = np.maximum(
+        np.where(explicit > 0, explicit, storeys * STOREY_HEIGHT_M + roof_storeys * ROOF_STOREY_HEIGHT_M),
+        MIN_HEIGHT_M,
+    )
+    area = shapely.area(geoms)
+    cx = shapely.get_x(shapely.centroid(geoms))
+    cy = shapely.get_y(shapely.centroid(geoms))
+
+    street_shade = np.zeros(len(geoms))
+    shaded = np.zeros(len(geoms))
+    col = ((cx - cx.min()) // CHUNK_M).astype(int)
+    row = ((cy - cy.min()) // CHUNK_M).astype(int)
+    chunks = sorted(set(zip(col.tolist(), row.tolist())))
+    centre = gdf.geometry.union_all().centroid
+
+    for n, (c, r) in enumerate(chunks, 1):
+        inside = np.flatnonzero((col == c) & (row == r))
+        if inside.size == 0:
+            continue
+        x0, x1 = cx[inside].min() - HALO_M, cx[inside].max() + HALO_M
+        y0, y1 = cy[inside].min() - HALO_M, cy[inside].max() + HALO_M
+        near = np.flatnonzero((cx >= x0) & (cx <= x1) & (cy >= y0) & (cy <= y1))
+        shade_near, shaded_near = physics_for_chunk(
+            geoms[near], height[near], area[near], centre.y, centre.x
+        )
+        keep = np.isin(near, inside)
+        street_shade[near[keep]] = shade_near[keep]
+        shaded[near[keep]] = shaded_near[keep]
+        if n % 25 == 0 or n == len(chunks):
+            done = time.perf_counter() - started
+            print(f"  chunk {n}/{len(chunks)}  {done:.0f}s elapsed, ~{done/n*(len(chunks)-n):.0f}s left", flush=True)
+
+    gdf["height_m"] = np.round(height, 1)
+    gdf["roof_area"] = np.round(area, 1)
+    gdf["street_shade"] = np.round(street_shade, 1)
+    gdf["roof_shaded"] = np.round(shaded, 4)
+    gdf.to_file(out, driver="FlatGeobuf", spatial_index=True)
+    print(f"wrote {out} ({Path(out).stat().st_size/1e6:.0f} MB) in {time.perf_counter()-started:.0f} s")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

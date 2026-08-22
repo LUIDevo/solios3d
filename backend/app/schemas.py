@@ -56,4 +56,29 @@ class MatrixRequest(BaseModel):
 
 class MatrixResponse(BaseModel):
     geojson: dict[str, Any]
+    shade: dict[str, Any]
+    summary: dict[str, Any]
+
+
+class RegionRequest(BaseModel):
+    # west, south, east, north.
+    bbox: Annotated[list[float], Field(min_length=4, max_length=4)]
+
+
+class RegionResponse(BaseModel):
+    geojson: dict[str, Any]
+    shade: dict[str, Any]
+    summary: dict[str, Any]
+
+
+class AllocateRequest(BaseModel):
+    # west, south, east, north. Geometry for the region is looked up from the cache.
+    bbox: Annotated[list[float], Field(min_length=4, max_length=4)]
+    budget_eur: Annotated[float, Field(ge=0, le=1e10)] = 12_400_000.0
+    weight: Annotated[float, Field(ge=0, le=1)] = 0.6
+
+
+class AllocateResponse(BaseModel):
+    # Per-building selection keyed by building id.
+    allocation: dict[str, dict[str, Any]]
     summary: dict[str, Any]

@@ -27,7 +27,12 @@ const bandColour = (channel: string, ramp: string[]) => [
 /** Below this the viewport covers more city than the shadow pass can chew. */
 const MIN_COMPUTE_ZOOM = 14;
 /** Pitch pushes getBounds() out to the horizon, so clamp what we ask for. */
-const MAX_HALF_SPAN_M = 1200;
+const MAX_HALF_SPAN_M = 1000;
+
+/** Is `inner` fully inside `outer`? */
+function covers(outer: Bbox, inner: Bbox): boolean {
+  return outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+}
 
 /** The slice of the viewport worth computing, clamped so pitch cannot blow it up. */
 function studyBbox(map: MapLibreMap): Bbox {
@@ -48,6 +53,7 @@ export function MatrixMap() {
   const [map, setMap] = createSignal<MapLibreMap | null>(null);
 
   const cells = useStore(matrixStore, (s) => s.cells);
+  const shade = useStore(matrixStore, (s) => s.shade);
   const selected = useStore(matrixStore, (s) => s.selected);
   const status = useStore(matrixStore, (s) => s.status);
   const error = useStore(matrixStore, (s) => s.error);
@@ -69,6 +75,15 @@ export function MatrixMap() {
 
     instance.on("load", () => {
       instance.addSource("cells", { type: "geojson", data: EMPTY });
+      instance.addSource("shade", { type: "geojson", data: EMPTY });
+
+      // Ground shadows first, so the buildings stand on top of them.
+      instance.addLayer({
+        id: "shade-fill",
+        type: "fill",
+        source: "shade",
+        paint: { "fill-color": "#0f8a4f", "fill-opacity": 0.3 },
+      });
 
       instance.addLayer({
         id: "cells-extrusion",
@@ -121,16 +136,28 @@ export function MatrixMap() {
       }
     });
 
-    // The study area follows the viewport. The store debounces the refetch and
-    // snaps the box server-side, so small pans reuse the cached result.
+    // The study area follows the viewport; the server reads it from a local extract.
     const syncViewport = (m: MapLibreMap) => {
       if (m.getZoom() < MIN_COMPUTE_ZOOM) {
         matrix.setTooLarge(true);
         return;
       }
-      matrix.setBbox(studyBbox(m));
+      const bbox = studyBbox(m);
+      // Rendering the result makes the map go idle again. Without this the redraw
+      // would request the same view forever. After a failure the stored bbox is not
+      // trustworthy, though: skipping on it left the map permanently empty.
+      const { bbox: computed, status: last } = matrixStore.getState();
+      if (computed && covers(computed, bbox) && last !== "error") {
+        // Zooming back in from too-far-out lands here, so the warning has to be
+        // cleared on the way past or it hangs around over a perfectly good view.
+        matrix.setTooLarge(false);
+        return;
+      }
+      matrix.setBbox(bbox);
     };
-    instance.on("moveend", () => syncViewport(instance));
+    // "idle" rather than "moveend": tiles for the new view have finished parsing by
+    // then, so querySourceFeatures actually has something to return.
+    instance.on("idle", () => syncViewport(instance));
 
     onCleanup(() => instance.remove());
   });
@@ -138,8 +165,8 @@ export function MatrixMap() {
   createEffect(() => {
     const instance = map();
     if (!instance) return;
-    const source = instance.getSource("cells") as GeoJSONSource | undefined;
-    source?.setData(cells() ?? EMPTY);
+    (instance.getSource("cells") as GeoJSONSource | undefined)?.setData(cells() ?? EMPTY);
+    (instance.getSource("shade") as GeoJSONSource | undefined)?.setData(shade() ?? EMPTY);
   });
 
   createEffect(() => {

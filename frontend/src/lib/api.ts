@@ -50,7 +50,12 @@ export type MatrixRequest = {
   weight: number;
 };
 
-export type MatrixResponse = { geojson: FeatureCollection; summary: Summary };
+export type MatrixResponse = {
+  geojson: FeatureCollection;
+  /** Street area in shadow at the design hour, as computed by the model. */
+  shade: FeatureCollection;
+  summary: Summary;
+};
 
 export async function fetchMatrix(req: MatrixRequest, signal?: AbortSignal): Promise<MatrixResponse> {
   const res = await fetch(`${BASE}/matrix`, {
@@ -64,9 +69,62 @@ export async function fetchMatrix(req: MatrixRequest, signal?: AbortSignal): Pro
     }),
     signal,
   });
+  return handle(res, signal);
+}
+
+/** Geometry + precomputed shade for a view, independent of budget and weight. */
+export type RegionData = {
+  geojson: FeatureCollection;
+  shade: FeatureCollection;
+  summary: {
+    buildings_total: number;
+    buildings_eligible: number;
+    mean_roof_shading_pct: number;
+    region_bbox: number[];
+    sun: Summary["sun"];
+  };
+};
+
+/** Per-building selection keyed by building id, plus the headline numbers. */
+export type Allocation = Record<
+  string,
+  { selected: boolean; channel: Channel; level: number }
+>;
+
+export type AllocateData = { allocation: Allocation; summary: Summary };
+
+async function handle<T>(res: Response, signal?: AbortSignal): Promise<T> {
   if (!res.ok) {
     const payload = (await res.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(payload?.detail ?? `${res.status} ${res.statusText}`);
   }
-  return res.json() as Promise<MatrixResponse>;
+  return res.json() as Promise<T>;
+}
+
+export async function fetchRegion(
+  bbox: Bbox,
+  signal?: AbortSignal,
+): Promise<RegionData> {
+  const res = await fetch(`${BASE}/region`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bbox }),
+    signal,
+  });
+  return handle<RegionData>(res, signal);
+}
+
+export async function fetchAllocate(
+  bbox: Bbox,
+  budget_eur: number,
+  weight: number,
+  signal?: AbortSignal,
+): Promise<AllocateData> {
+  const res = await fetch(`${BASE}/allocate`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bbox, budget_eur, weight }),
+    signal,
+  });
+  return handle<AllocateData>(res, signal);
 }

@@ -19,9 +19,19 @@ make install    # venv + npm install
 make dev        # API :8000, web :5173
 ```
 
-No API keys and no config files. Tiles come from [OpenFreeMap](https://openfreemap.org),
-buildings and streets from OpenStreetMap via Overpass. The backend needs Python
-3.11–3.13 (OSMnx's geo stack has no 3.14 wheels yet); the Makefile pins `python3.12`.
+Then build the data for your city, once:
+
+```bash
+make data                      # defaults to Hamburg
+make data CITY=europe/germany/berlin
+```
+
+That downloads a Geofabrik extract (51 MB for Hamburg), pulls out every building with
+its height, and precomputes the shadow physics. It takes about nine minutes and after
+it the app makes **no remote API calls at all** — no keys, no rate limits, nothing to
+be throttled by. Tiles come from [OpenFreeMap](https://openfreemap.org); the building
+data is local. The backend needs Python 3.11–3.13 (OSMnx's geo stack has no 3.14
+wheels yet); the Makefile pins `python3.12`.
 
 ## API
 
@@ -36,18 +46,51 @@ buildings and streets from OpenStreetMap via Overpass. The backend needs Python
 Interactive docs at <http://127.0.0.1:8000/docs>. Points are `{"lat": …, "lng": …}`.
 The last three endpoints are left over from the original scaffold and have no UI.
 
+## Where the data comes from
+
+`scripts/build_buildings.py` reads the `.osm.pbf` through GDAL's OSM driver and writes
+a spatially indexed FlatGeobuf: 355,534 buildings for Hamburg, in 11 s. A bounding-box
+read off that file takes **26 ms**.
+
+`scripts/precompute.py` then runs the whole shadow model over every building, in 1.5 km
+chunks with a 250 m halo so neighbours can still cast across chunk edges, and writes
+the results back as columns. 490 s for the city, once. Shadows depend only on geometry,
+height and the sun, so nothing about them changes when a budget or a weight changes —
+computing them per request was pure waste.
+
+Fetching from the Overpass API is still in the code and runs when no extract is
+present. It is worth knowing why it is not the default: Overpass is free and keyless,
+but it is a shared service that rate-limits by IP (its status endpoint reports two
+slots), and a viewport-driven map asks it a question per pan. Cold views took 8–12 s
+and, once throttled, up to a minute.
+
+| | before | now |
+| --- | --- | --- |
+| first view of a district | ~60 s worst case | 1.9 s |
+| panning within a loaded region | 8–12 s | 0.11 s |
+| moving the power/cooling weight | 8–12 s | 0.12 s |
+| buildings per km² | ~600 (Overpass) · 23–137 (tiles) | ~1030 (full extract) |
+
 ## Coverage
 
 The map fetches the buildings in its own viewport on every `moveend`, debounced, so
 there is no fixed study square to fall off the edge of. Three things keep that
 affordable:
 
-- The requested box is clamped to ±1.2 km of the map centre. Pitch pushes MapLibre's
+- The requested box is clamped to ±1 km of the map centre. Pitch pushes MapLibre's
   `getBounds()` out toward the horizon, and without the clamp a tilted view asks for
   half the city.
 - Below zoom 14 the app does not ask at all and says "Zoom in to compute this view".
-- The server refuses any view holding more than 6000 buildings (`IGNITION_MAX_BUILDINGS`)
-  rather than grinding through it, and reports the count back.
+- The server refuses any view holding more than 15000 buildings (`IGNITION_MAX_BUILDINGS`)
+  rather than grinding through it, and reports the count back. It is a safety valve for
+  absurd viewports, not a routine refusal: a normal view is around 4000. The cap was
+  6000 while the shadow pass ran per request, which quietly refused the default view.
+
+Cast shadows are drawn as a translucent layer under the buildings. For display they are
+not clipped to the street or unioned together — the buildings render on top, so
+anything falling on a footprint is hidden anyway, and unioning several thousand shadows
+cost three seconds a request. The areas behind the *numbers* are the precomputed,
+properly clipped ones.
 
 Boxes are snapped to a ~100 m grid before they become a cache key, so a small pan
 reuses the previous result. A cold view costs about 12 s; changing the budget or the

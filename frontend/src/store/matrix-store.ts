@@ -12,6 +12,7 @@ export type MatrixState = {
   weight: number;
 
   cells: FeatureCollection | null;
+  shade: FeatureCollection | null;
   summary: Summary | null;
   selected: BuildingProps | null;
   status: Status;
@@ -49,6 +50,7 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
     weight: 0.6,
 
     cells: null,
+    shade: null,
     summary: null,
     selected: null,
     status: "idle",
@@ -64,11 +66,8 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
       scheduleRun(400);
     },
     setBbox: (bbox) => {
-      const previous = get().bbox;
-      // Ignore sub-pixel jitter from easeTo settling.
-      if (previous && previous.every((v, i) => Math.abs(v - (bbox[i] ?? v)) < 1e-5)) return;
       set({ bbox, tooLarge: false });
-      scheduleRun(450);
+      scheduleRun(150);
     },
     setTooLarge: (tooLarge) => set({ tooLarge }),
     setCenter: (center) => set({ center }),
@@ -81,19 +80,21 @@ export const matrixStore = createStore<MatrixState>((set, get) => {
       const startedAt = performance.now();
       set({ status: "loading", error: null });
       try {
-        const { geojson, summary } = await fetchMatrix(
+        const { geojson, shade, summary } = await fetchMatrix(
           { center, bbox, budget_eur: budget, weight },
           inflight.signal,
         );
         set({
           cells: geojson,
+          shade,
           summary,
           status: "idle",
           lastRunMs: Math.round(performance.now() - startedAt),
         });
       } catch (err) {
         if (isAbort(err)) return;
-        set({ status: "error", error: (err as Error).message ?? String(err) });
+        // Drop the bbox: it describes a view we never actually computed.
+        set({ status: "error", error: (err as Error).message ?? String(err), bbox: null });
       }
     },
   };
