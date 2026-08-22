@@ -35,6 +35,7 @@ from app.services.matrix import (  # noqa: E402
     _first_number,
     _shadow_offsets,
     _sweep_many,
+    design_moment,
     solar_position,
 )
 
@@ -44,8 +45,7 @@ HALO_M = 250        # neighbours outside the tile that can still cast onto it
 
 def physics_for_chunk(geoms, height, area, lat, lng):
     """Street shade and roof shading for one chunk, casters included."""
-    when = datetime(*DESIGN_DATE, COOLING_HOUR, tzinfo=timezone.utc)
-    altitude, azimuth = solar_position(lat, lng, when)
+    altitude, azimuth = solar_position(lat, lng, design_moment(COOLING_HOUR, lng))
 
     footprints = shapely.union_all(geoms)
     street = shapely.box(*shapely.bounds(footprints)).difference(footprints)
@@ -60,7 +60,7 @@ def physics_for_chunk(geoms, height, area, lat, lng):
 
     shaded = np.zeros(len(geoms))
     for hour in YIELD_HOURS:
-        alt, az = solar_position(lat, lng, datetime(*DESIGN_DATE, hour, tzinfo=timezone.utc))
+        alt, az = solar_position(lat, lng, design_moment(hour, lng))
         if alt <= 3:
             continue
         for band in range(bands):
