@@ -9,8 +9,8 @@ import { mapActions, mapStore } from "../store/map-store";
 import { useStore } from "../store/solid-zustand";
 
 // OpenFreeMap serves OSM vector tiles with no key, no signup, no quota.
-// Swap for any MapLibre style URL: positron, bright, liberty, fiord.
-const STYLE = "https://tiles.openfreemap.org/styles/dark";
+// Swap for any MapLibre style URL: positron, bright, liberty, dark.
+const STYLE = "https://tiles.openfreemap.org/styles/fiord";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -142,5 +142,7 @@ export function MapView() {
     });
   });
 
-  return <div ref={container} class="absolute inset-0" />;
+  // MapLibre's own stylesheet sets `position: relative` on this element and, being
+  // unlayered, it beats Tailwind v4's layered utilities — so size it, don't position it.
+  return <div ref={container} class="h-full w-full" />;
 }
